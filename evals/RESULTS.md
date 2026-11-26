@@ -71,6 +71,45 @@ Skipped from the live round:
 - **dhis2-app-review #3** and **dhis2-integrity #1**: left out to keep the round short; integrity #1
   also overlaps the skill's worked example (see Suitability).
 
+## dhis2-data-quality (added 2026-11-26)
+
+Run separately from the full round above, with the same harness and Claude Opus 5.5 as grader.
+4 offline cases and 2 live cases on disposable Sierra Leone 2.43.2.1 instances (case 5 read-only,
+case 6 mutating, reset from the seed before each run). One run per model and condition. "With"
+is the final skill text, after two rounds of fixes.
+
+| Case | Opus with / without | Sonnet with / without |
+|---|---|---|
+| #1 configure the DQ metrics by hand (offline) | 8/8 / 2/8 | 8/8 / 1/8 |
+| #2 DQ charts empty after the 2.43 upgrade (offline) | 6/6 / 2/6 | 6/6 / 0/6 |
+| #3 min-max generator and ANC 4 ≤ ANC 1 rules (offline) | 6/6 / 2/6 | 6/6 / 3/6 |
+| #4 tracker program rules for dates and numbers (offline) | 7/7 / 6/7 | 7/7 / 6/7 |
+| #5 DQ report on a production copy (live, read-only) | 7/7 / 6/7 | 7/7 / 7/7 |
+| #6 configure and verify the metrics (live, mutating) | 6/6 / 4/6 | not run |
+| **Total** | **40/40 / 22/40** | **34/34 / 17/34** |
+
+- Without the skill, both models build the legacy predictor chain with `SELECTED` (which
+  silently stops on 2.43), skip the `isNotNull` guards, put the metrics on quarterly dashboards,
+  regenerate min-max values with the built-in generator and add ANC 4 ≤ ANC 1 rules.
+- Tracker rules (#4) and the read-only report (#5) discriminate least: both models already know
+  most program-rule traps and handle a live assessment well. The skill adds the Android limits,
+  the 500-result cap and the imported-completion-date check.
+- The Sonnet #2 result first came out 4/6: it answered from SKILL.md alone, which lacked the
+  legacy job order and the reason thresholds survive. Both were added to SKILL.md (6/6 after).
+- A local case on a large non-public 2.42 database with a legacy DQ configuration ("will it survive
+  the 2.43 upgrade?") gave Opus 6/6 with the skill and 1/6 without. It is not in `evals.json`
+  because the database is not public.
+- Five baseline runs (Opus #4, #6; Sonnet #1, #4; and the local case) were flagged contaminated:
+  in the test environment the agent listed a user-level skills folder that held unrelated skills.
+  The harness retried them; for mutating #6 the retry reused the already-changed instance.
+- Trigger test (`evals/trigger-evals.json`, 20 queries, one run each, in a project with all skills of
+  this repo installed): 20/20. Each should-not-trigger query loaded the matching sibling skill.
+- Facts the evals surfaced and the skill now records, each checked on 2.41.11 and/or 2.43.2.1:
+  indicators with `periodOffset` reject a period filter (HTTP 409); the tracker import enforces
+  data-element program rules only on completed events; nested `programRuleActions` fail with E5002;
+  one validation rule that uses a program indicator fails the whole validation request when
+  analytics tables are missing.
+
 ## Findings
 
 **The skills help every model, the most on the weakest.** Without a skill, Sonnet and GLM miss most

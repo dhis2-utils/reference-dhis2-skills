@@ -5,7 +5,7 @@
 >
 > **Intended use:** reference Agent Skills for AI coding agents (Claude Code, Mistral Vibe and
 > other Agent Skills hosts) working with DHIS2 2.40–2.43: the Web API, metadata, indicators,
-> integrity remediation, tracker design, app review and proofs of concept. Agents test their work on disposable instances; changes to production instances need human review.
+> integrity remediation, data quality, tracker design, app review and proofs of concept. Agents test their work on disposable instances; changes to production instances need human review.
 >
 > **Maintainers:** HISP Centre, University of Oslo.
 
@@ -21,6 +21,7 @@ is a folder with a `SKILL.md`, plus references, scripts and evals.
 | `dhis2-indicators` | Author, validate and test aggregate indicators and program indicators. |
 | `dhis2-indicator-review` | Validate, review with the programme team, fix, test end to end and approve indicators at scale. |
 | `dhis2-integrity` | Remediate broken or duplicate metadata so an instance passes DHIS2 data-integrity checks. |
+| `dhis2-data-quality` | Assess, configure and improve data quality following the DHIS2 data quality toolkit: completeness, outliers, validation rules, min-max values, configured DQ metrics, tracker rule checks, dashboards and SOPs. |
 | `dhis2-metadata` | Export, split, transform, compare, validate and import DHIS2 metadata in bulk. |
 | `dhis2-prototyping` | Run a comparative DHIS2 proof of concept: generated metadata, synthetic data, verified indicators, scripted entry flows, report. |
 | `dhis2-test-instances` | Get a disposable DHIS2 to test against (from your environment, local Docker, or the user) and use it safely. |

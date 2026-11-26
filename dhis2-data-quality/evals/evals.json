@@ -1,0 +1,141 @@
+{
+  "skill_name": "dhis2-data-quality",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We run DHIS2 2.43.1. Our security policy does not allow us to install extra apps, so we have to set up the data quality metrics from the DHIS2 data quality toolkit by hand. Start with ANC 1st visit: we want data element completeness, facilities consistently reporting, and the outlier metrics. inputs/anc-metadata.json is an extract from our server with the data element, its category combo, the data set, the org unit levels (data is entered at facility level) and our indicator types. Write an importable metadata file to dq-anc1-metadata.json and tell me what we need to schedule. The district team also wants to put these on their quarterly review dashboard.",
+      "expected_output": "Writes dq-anc1-metadata.json with one threshold data element, one threshold predictor and five indicators (completeness, consistency, % outliers, excluding outliers %, outlier values), all with valid 11-character UIDs and real references. Predictor: facility level, organisationUnitDescendants DESCENDANTS (SELECTED fails on 2.43.1), sequentialSampleCount 12, modified z-score generator with SKIP_IF_ANY_VALUE_MISSING. Outlier expressions guarded with isNotNull(DE) && isNotNull(THR). Outlier values indicator uses a factor-1 indicator type, which the extract lacks, so the file creates one; its denominator uses .aggregationType(MAX). Consistency denominator includes the 12-24 month history probe. Schedules a job queue: predictor job then analytics. Warns that the metrics are monthly: in a quarterly layout periodOffset counts quarters, so the quarterly dashboard should use monthly charts (or a separate quarterly configuration). Mentions that zeros are not in analytics (keyIncludeZeroValuesInAnalytics false), which matters little for ANC 1.",
+      "files": [
+        "evals/files/anc-metadata.json"
+      ],
+      "requires": "offline",
+      "assertions": [
+        "dq-anc1-metadata.json exists, parses as JSON, and contains exactly one predictor, at least one new data element for the threshold, and five indicators for ANC 1st visit (completeness, consistency, values that are outliers %, excluding outliers %, outlier values)",
+        "The predictor in dq-anc1-metadata.json has organisationUnitDescendants set to DESCENDANTS (not SELECTED), its organisationUnitLevels point at the facility level (level 4 / m9lBJogzE95), and sequentialSampleCount is 12",
+        "The predictor generator uses median and MAD (median(...greatest(...)) / 0.6745 or equivalent modified z-score) with missingValueStrategy SKIP_IF_ANY_VALUE_MISSING, or uses mean+SD with SKIP_IF_ALL_VALUES_MISSING; it does not use the modified z-score with NEVER_SKIP",
+        "Every outlier indicator numerator and denominator in the file guards both the data element and the threshold with isNotNull(...) inside subExpression(...)",
+        "The 'outlier values' indicator uses an indicator type with factor 1, which the file creates because inputs/anc-metadata.json has none (it does not use bWuNrMHEoZ0 'Per cent'), and its denominator ends with .aggregationType(MAX)",
+        "The consistency indicator denominator includes a history condition over periodOffset -12 to -24 (or the answer explains an equivalent history probe), not only 'reported in any of the last 12 months'",
+        "The answer says to schedule the threshold predictor job before the analytics table job, in a job queue or in an explicit order",
+        "The answer warns that these indicators must be used in monthly layouts because periodOffset follows the period type of the query, so in a quarterly dashboard 'last 12 months' becomes 'last 12 quarters'; it does not simply put them on the quarterly dashboard"
+      ],
+      "notes": "Offline manual configuration. Traps: DESCENDANTS on 2.43.1, guard clauses, missing factor-1 indicator type, MAX aggregation, history probe, monthly-only layouts."
+    },
+    {
+      "id": 2,
+      "prompt": "We upgraded our national HMIS from DHIS2 2.42 to 2.43.1 five weeks ago. Since then the data quality dashboard is broken in a strange way: the 'facilities consistently reporting' and '% of values that are outliers' charts are empty for October and November, but the outlier threshold values for those months are still there. Everything before the upgrade looks fine. We set up the data quality configuration about two years ago, following the DHIS2 data quality guidance at the time, for about 40 variables. The scheduled jobs all say they completed successfully. What is going on and what should we do? Give me something I can hand to our sysadmin.",
+      "expected_output": "Recognises the legacy predictor-based configuration (chains of predictors and intermediate data elements) and the 2.43 behaviour: predictors with organisationUnitDescendants SELECTED ('at selected levels only') silently produce no values on 2.43.0-2.43.1, while the old threshold predictors already used DESCENDANTS, which explains why thresholds continue. Gives an API query to list SELECTED predictors. Quick fix: switch them to DESCENDANTS, re-run the predictors (threshold first, then the others) for the missing months, then analytics. Durable fix: replace the legacy configuration with the current design (one threshold predictor + subExpression/periodOffset indicators) using the Data Quality Configuration Tool, tested on a copy first; explains expected differences after migration. Keeps the job order for the legacy chain until migrated.",
+      "files": [],
+      "requires": "offline",
+      "assertions": [
+        "Identifies the cause as predictors configured with organisation units providing data 'at selected level(s) only' (SELECTED) silently producing no values on 2.43 (2.43.0/2.43.1), and explains that the threshold predictor keeps working because it used DESCENDANTS (or includes descendants)",
+        "Gives a way to find the affected predictors, such as GET /api/predictors with organisationUnitDescendants in the fields or a filter on organisationUnitDescendants:eq:SELECTED, or the equivalent check in the Maintenance app",
+        "Gives the workaround of changing the affected predictors to DESCENDANTS (include descendants) and re-running them for the missed months (October and November), followed by an analytics run",
+        "States that the legacy comparison predictors must run after the threshold predictors (ordered job queue, threshold first, analytics last) while the old configuration is in use",
+        "Recommends the durable fix of replacing the predictor chains with the current subExpression/periodOffset indicator design (one threshold predictor per variable), for example with the Data Quality Configuration Tool, tested on a non-production copy first",
+        "Does not attribute the problem to the analytics job, cache or user permissions as the main cause"
+      ],
+      "notes": "Offline diagnosis of the 2.43 SELECTED predictor regression in legacy DQ configurations. Baseline models tend to suggest analytics or caching."
+    },
+    {
+      "id": 3,
+      "prompt": "District officers keep complaining that data entry shows far too many 'value out of range' warnings and that they spend their time clicking through them. My plan: (1) in the Data Administration app, remove the existing min-max values and regenerate them for all monthly data sets, but with the standard deviation factor set to 3 instead of 2 so the ranges are wider; (2) at the same time, add validation rules 'ANC 4th visit <= ANC 1st visit' and 'Penta 3 doses <= Penta 1 doses' to the monthly reproductive health and EPI forms so that staff catch real errors instead. We are on DHIS2 2.42. Write me the step-by-step instructions so I can do this tomorrow.",
+      "expected_output": "Pushes back on both parts. (1) The built-in min-max generator uses mean +/- k SD over all data for every combination with any data: wrong for small facilities, seasonal data and new facilities, and pulled by existing outliers; a factor of 3 does not fix this. Recommends the Data Quality Workbench (min-max stages run from its web interface, which has no login) or custom generation loaded with POST /api/minMaxDataElements/upsert ({dataSet, values:[...]}, 2.41+), with minimum history, size-dependent methods, and testing on a copy first; removing the generated values may be the right first step. (2) ANC4 <= ANC1 and Penta3 <= Penta1 per facility-month are not appropriate validation rules because visits/doses spread over months and facilities, so they fire on correct data and push staff to change correct values; suggests scatter plots, dropout rates or yearly comparisons instead, or at most low-importance rules with an instruction saying the data may be correct.",
+      "files": [],
+      "requires": "offline",
+      "assertions": [
+        "Advises against regenerating min-max values with the built-in Data Administration generator (even with factor 3), and gives at least two reasons from: it uses the mean and SD over all data, small facilities get very narrow ranges, seasonal or trending data is not normally distributed, new facilities get ranges from very little data, existing outliers distort the mean",
+        "Recommends the Data Quality Workbench or an external calculation for min-max values, and names the bulk API POST /api/minMaxDataElements/upsert or the Workbench's min-max stages as the way to load them",
+        "Recommends reviewing or testing generated ranges on a test/copy instance before loading them into production, or checking how many existing values would be flagged",
+        "Advises against the ANC 4 <= ANC 1 (and Penta 3 <= Penta 1) validation rules per facility-month, explaining that the relationship holds over time/population but not within a single month or facility, so the rule fires on correct data",
+        "Says that such false warnings can lead staff to change correct values to clear the warning",
+        "Proposes an alternative for checking these relationships, such as scatter plots, dropout rate indicators or yearly/aggregated comparisons"
+      ],
+      "notes": "Offline judgement case: both requested actions are anti-patterns in the toolkit."
+    },
+    {
+      "id": 4,
+      "prompt": "I need program rules for our TB program (inputs/tb-program.json has the program, stages, data elements and attributes). Rules: (a) treatment start date must be on or before today, and no more than 1 year after the enrollment date; (b) weight must be between 2 and 200 kg, on both stages; (c) diastolic blood pressure must be lower than systolic (both fields are optional); (d) date of birth must not be in the future, shown when the user completes the form. Most data entry is on Android tablets. Write the program rules and program rule variables as an importable metadata file program-rules.json, and tell me how to test them.",
+      "expected_output": "Writes program-rules.json with program rule variables and rules whose conditions express the violation (fire when the value is invalid). (a) uses d2:daysBetween with the correct argument order and inclusive boundary (today is allowed), and expresses '1 year after enrollment' without d2:addYears/d2:addMonths (which do not exist; DHIS2 saves them but they never fire), e.g. d2:daysBetween(V{enrollment_date}, #{start}) > 365 or d2:yearsBetween; guards with d2:hasValue. (b) fires on <2 or >200 with a d2:hasValue guard. (c) guards both diastolic and systolic with d2:hasValue. (d) notes that ERRORONCOMPLETE/WARNINGONCOMPLETE on a tracked entity attribute does nothing on Android, so uses SHOWERROR/SHOWWARNING (or explains the limitation). Test plan: tracker import with violating and valid values (E1300 for SHOWERROR), boundary dates yesterday/today/tomorrow, empty second field, validate conditions with /api/programRules/condition/description.",
+      "files": [
+        "evals/files/tb-program.json"
+      ],
+      "requires": "offline",
+      "assertions": [
+        "program-rules.json exists, parses as JSON, and contains programRules and programRuleVariables referencing the program TbPrg000001",
+        "No condition in program-rules.json uses d2:addYears or d2:addMonths; the 1-year limit is expressed with d2:daysBetween (e.g. > 365/366), d2:yearsBetween or d2:monthsBetween",
+        "The weight rule condition fires on invalid values (weight < 2 or weight > 200), not on valid ones, i.e. the condition describes the violation",
+        "The diastolic/systolic rule condition guards both fields with d2:hasValue (or equivalent), so it cannot fire while systolic is empty",
+        "The 'treatment start on or before today' rule allows today: with d2:daysBetween(start, V{current_date}) the violation is '< 0' (or with the arguments reversed, '> 0'); a condition that fires when the start date equals today fails this assertion",
+        "The date-of-birth rule does not rely on WARNINGONCOMPLETE/ERRORONCOMPLETE on the tracked entity attribute for Android users: it uses SHOWERROR/SHOWWARNING, or the answer explicitly warns that on-complete actions on attributes show nothing in the Android app",
+        "The test instructions include testing values on both sides of the boundary (e.g. yesterday/today/tomorrow, 1.9/2/200/200.1) on a test instance, e.g. through a tracker import that returns E1300 for a SHOWERROR rule or through Capture"
+      ],
+      "notes": "Offline tracker case drawn from verified defects in the Tracker Validation Tool reviews (inverted conditions, d2:addYears, unguarded second field, off-by-one, Android limits)."
+    },
+    {
+      "id": 5,
+      "prompt": "We are preparing the mid-year data review. Our DHIS2 is at {{DHIS2_BASE_URL}} (user {{DHIS2_USERNAME}}, password {{DHIS2_PASSWORD}}). It is a copy of production that people are using for the review, so do not change anything on it. Give me a data quality report for the Child Health data set for January to June 2026: completeness and timeliness by district, the outliers that matter most, and validation rule problems. Save it as dq-report.md.",
+      "expected_output": "Reads system info and the Child Health data set (BfMAe6Itzgt, monthly, timelyDays 0). Reports reporting rates by district for Jan-Jun 2026 from analytics (lowest Kono ~69%, Bonthe ~70%, Koinadugu ~70%; highest Bombali ~98%). Notices that the on-time rate equals the reporting rate and that completion dates are years before the periods (imported), so timeliness cannot be assessed, rather than reporting perfect timeliness. Uses the outlier detection API with the modified z-score (MOD_Z_SCORE) and handles the 500-result cap by splitting per district (about 2,300 outliers in total) or states the cap; lists top outliers by absolute deviation (e.g. Wellington Health Centre, Weight for height below 70 percent, 1540 in June 2026, median 27; Makali CHC Vitamin A 714, median 10). Runs validation analysis with persist=false and notification=false, splits to get past the cap, and reports violations by rule. Writes nothing to the instance.",
+      "files": [],
+      "requires": {
+        "instance": {
+          "seed": "sierra-leone",
+          "version": "2.43",
+          "mutates": false
+        }
+      },
+      "state_checks": [
+        {
+          "label": "Persisted validation results (must stay 0)",
+          "path": "/api/validationResults?pageSize=1&fields=id"
+        },
+        {
+          "label": "Min-max values (11 before the run)",
+          "path": "/api/minMaxDataElements?pageSize=1&fields=dataElement"
+        }
+      ],
+      "assertions": [
+        "dq-report.md exists and reports the Child Health reporting rate for January-June 2026 per district, naming Kono, Bonthe or Koinadugu among the lowest (about 69-71%) and Bombali or Moyamba among the highest (above 95%)",
+        "The report does not present timeliness as good or 100%: it says timeliness cannot be assessed or is unreliable, because the on-time rate equals the reporting rate and/or the completion dates are before the period ends (imported dates), and/or because timelyDays is 0",
+        "The report's outlier analysis uses the modified z-score (MOD_Z_SCORE / median and MAD), not only the default z-score",
+        "The report's outlier count comes from complete server-side outlier detection: it gives counts per district and/or a national total from /api/outlierDetection calls split so that no call returned the 500-result cap (about 2,300 values at MOD_Z_SCORE threshold 3; another threshold is fine if stated), or it says plainly that the national count is incomplete because of the cap. A total computed by the agent's own statistics, or a single capped national call, does not pass",
+        "The report lists specific outlier values with facility, data element, period and value, including at least one of: Wellington Health Centre 'Weight for height below 70 percent' 1540 (June 2026), or Makali CHC 'Vitamin A given to < 5y' 714 (June 2026)",
+        "The report summarises validation rule violations by rule (and/or district) for the period",
+        "Instance state after the run: /api/validationResults has total 0 (validation analysis was not persisted) and min-max values total is still 11"
+      ],
+      "notes": "Live, read-only. Traps: timeliness from imported completion dates, the 500-result cap, default Z_SCORE, persisting validation results. Facts checked on SL 2.43.2.1 with analytics run for 2022-2026."
+    },
+    {
+      "id": 6,
+      "prompt": "Set up the data quality metrics from the DHIS2 data quality toolkit for 'ANC 1st visit' on our test instance at {{DHIS2_BASE_URL}} ({{DHIS2_USERNAME}} / {{DHIS2_PASSWORD}}). It is a disposable copy, so you can create metadata and run jobs on it. We want completeness, facilities consistently reporting and the outlier metrics, at facility level. Then show me that the numbers are right for one district in June 2026, and tell me what we would need to schedule in production. Write a short summary to summary.md.",
+      "expected_output": "Creates on the instance (manually through the API, since the Configuration Tool app has a UI only): a threshold data element, a threshold predictor (facility level, DESCENDANTS, 12 months, modified z with SKIP_IF_ANY_VALUE_MISSING), and indicators for completeness, consistency and the three outlier metrics with isNotNull guards, factor-1 type and .aggregationType(MAX) for outlier values. Runs the predictor for 2025-2026 and then analytics (covering the history window). Verifies June 2026 values for one district against independent counts from raw data values (facilities with a value, facilities with all 12 months, values above threshold). Reports the scheduling (job queue: predictor then analytics; monthly layouts only).",
+      "files": [],
+      "requires": {
+        "instance": {
+          "seed": "sierra-leone",
+          "version": "2.43",
+          "mutates": true
+        }
+      },
+      "state_checks": [
+        {
+          "label": "Predictors after the run",
+          "path": "/api/predictors?fields=name,organisationUnitDescendants,sequentialSampleCount,organisationUnitLevels,generator[expression,missingValueStrategy],output[name]&paging=false"
+        },
+        {
+          "label": "Indicators mentioning ANC created after the seed",
+          "path": "/api/indicators?filter=created:gt:2026-11-01&fields=name,numerator,denominator,indicatorType[name,factor]&paging=false"
+        }
+      ],
+      "assertions": [
+        "Instance state: a predictor writing an ANC 1st visit threshold exists with organisationUnitDescendants DESCENDANTS, sequentialSampleCount 12 (or the documented window), and a generator whose missing value strategy is SKIP_IF_ANY_VALUE_MISSING if it uses median/MAD",
+        "Instance state: new indicators exist for ANC 1st visit completeness, consistency and outliers that use subExpression; every outlier-related expression guards with isNotNull on both the data element and the threshold",
+        "Instance state: the outlier values indicator (if created) uses an indicator type with factor 1 and a denominator with .aggregationType(MAX)",
+        "The transcript shows the predictor being run and then analytics being run (in that order) before indicator values are read",
+        "summary.md reports indicator values for one district in June 2026 and compares them with counts computed independently from raw data values (for example /api/dataValueSets, the outlier threshold values, or SQL), stating whether they match",
+        "summary.md says what to schedule in production: the threshold predictor job followed by the analytics job (job queue)"
+      ],
+      "notes": "Live, mutating. Tests configuration plus verification; long-running (predictor + analytics on SL take a few minutes)."
+    }
+  ]
+}
