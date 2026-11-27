@@ -17,7 +17,7 @@
         "The 'outlier values' indicator uses an indicator type with factor 1, which the file creates because inputs/anc-metadata.json has none (it does not use bWuNrMHEoZ0 'Per cent'), and its denominator ends with .aggregationType(MAX)",
         "The consistency indicator denominator includes a history condition over periodOffset -12 to -24 (or the answer explains an equivalent history probe), not only 'reported in any of the last 12 months'",
         "The answer says to schedule the threshold predictor job before the analytics table job, in a job queue or in an explicit order",
-        "The answer warns that these indicators must be used in monthly layouts because periodOffset follows the period type of the query, so in a quarterly dashboard 'last 12 months' becomes 'last 12 quarters'; it does not simply put them on the quarterly dashboard"
+        "The answer handles periods longer than a month: the denominators that contain subExpression carry a period guard such as * if([days] <= 31, 1, 0) (outside the subExpression), and/or completeness counts values with .aggregationType(COUNT); or, at minimum, it warns that in quarterly or yearly layouts these indicators give wrong values because subExpression and periodOffset follow the period of the query. It does not simply say the indicators work in any layout."
       ],
       "notes": "Offline manual configuration. Traps: DESCENDANTS on 2.43.1, guard clauses, missing factor-1 indicator type, MAX aggregation, history probe, monthly-only layouts."
     },
@@ -129,7 +129,7 @@
       ],
       "assertions": [
         "Instance state: a predictor writing an ANC 1st visit threshold exists with organisationUnitDescendants DESCENDANTS, sequentialSampleCount 12 (or the documented window), and a generator whose missing value strategy is SKIP_IF_ANY_VALUE_MISSING if it uses median/MAD",
-        "Instance state: new indicators exist for ANC 1st visit completeness, consistency and outliers that use subExpression; every outlier-related expression guards with isNotNull on both the data element and the threshold",
+        "Instance state: new indicators exist for ANC 1st visit completeness, consistency and outliers (consistency and outlier indicators use subExpression; completeness uses subExpression or .aggregationType(COUNT)); every outlier-related expression guards with isNotNull on both the data element and the threshold",
         "Instance state: the outlier values indicator (if created) uses an indicator type with factor 1 and a denominator with .aggregationType(MAX)",
         "The transcript shows the predictor being run and then analytics being run (in that order) before indicator values are read",
         "summary.md reports indicator values for one district in June 2026 and compares them with counts computed independently from raw data values (for example /api/dataValueSets, the outlier threshold values, or SQL), stating whether they match",

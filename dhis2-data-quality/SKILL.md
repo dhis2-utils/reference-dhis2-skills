@@ -58,8 +58,10 @@ Get these facts first. Several answers change with them.
   are missing or old. A restored copy can report a date while its tables are missing, so confirm
   with one small analytics query. The outlier detection and validation analysis APIs read raw
   data values (except rules that use program indicators).
-- **Period type of the data set** (monthly, weekly, quarterly). The configured metrics and
-  their windows depend on it.
+- **Period type of the data set** (monthly, quarterly, weekly). The configured metrics and
+  their windows depend on it. The configuration tool supports monthly and quarterly data sets.
+- **Attribute combination of the data set** (partners, nationality, ...). It changes what
+  expected reports count and how outlier thresholds add up; see `references/metrics.md`.
 - **Who will use the result** (national analysts, district officers, facility staff). This
   decides between proportions (analytical) and lists of values to follow up (operational).
 
@@ -137,9 +139,12 @@ stored predictor value. Everything else is computed at query time with `subExpre
 
 **Recommend the Data Quality Configuration Tool** (`dhis2-utils/tool-dq-helper`, a DHIS2
 app) for creating them. It generates, previews, imports, tracks and removes the full set with
-consistent names and groups. Version 1.1.0 and later also handle weekly and quarterly data
-sets. Configure by hand only when the app cannot be installed, and then use the expressions in
-`references/metrics.md` exactly. The details that are easy to get wrong:
+consistent names and groups. Version 1.1.0 and later handle monthly and quarterly data sets,
+not weekly (weekly data is mostly surveillance, where a spike is an outbreak signal, and low
+counts make outlier methods flag many normal values). Configurations from 1.0.x get an
+**Update expressions** button in the app. Configure by hand only when the app cannot be
+installed, and then use the expressions in `references/metrics.md` exactly. The details that
+are easy to get wrong:
 
 - Guard every outlier expression with `isNotNull(#{DE}) && isNotNull(#{THR})`. Inside a
   subExpression, a missing value compares as 0, so without the guard a facility with no
@@ -147,18 +152,36 @@ sets. Configure by hand only when the app cannot be installed, and then use the 
 - The *Outlier values* indicator needs an indicator type with **factor 1**, and its
   denominator needs `.aggregationType(MAX)`.
 - The threshold predictor uses **`organisationUnitDescendants: DESCENDANTS`** at the data
-  collection level. `SELECTED` silently produces nothing on 2.43 (as of 2.43.1).
+  collection level. `SELECTED` silently produces nothing on 2.43 (DHIS2-21966, still present
+  in 2.43.2.1).
 - Modified z-score threshold: missing value strategy `SKIP_IF_ANY_VALUE_MISSING`,
   sequential sample count 12 (monthly).
-- **Monthly layouts only** for monthly metrics: `periodOffset` follows the period type of the
-  query, so in a quarterly chart "last 12 months" becomes "last 12 quarters". The period must be
-  on rows or columns: with the period as a filter, analytics rejects indicators that use
-  `periodOffset` (HTTP 409).
+- **Longer periods give wrong values, not blanks**, unless guarded. A subExpression is
+  evaluated per facility per *query* period, so in a quarterly or yearly layout a monthly
+  configuration works on quarterly totals (completeness 22 % instead of 56 % in a quarter).
+  Two fixes, both verified on 2.41-2.43 with real data:
+  - completeness numerator `#{DE}.aggregationType(COUNT)` (or `#{DE.COC}...` for one
+    disaggregation or a proxy): correct in every period;
+  - every other denominator that contains a subExpression is multiplied by the **period guard**
+    `if([days] <= 31, 1, 0)` (92 for quarterly data), outside the subExpression: no value in
+    longer periods instead of a wrong one. Inside a subExpression `[days]` does not work.
+  The period must be on rows or columns for consistency: with the period as a filter,
+  analytics rejects indicators that use `periodOffset` (HTTP 409, E7152).
 - **Zeros**: analytics leaves out stored zeros unless the system setting *Include zero data
-  values in analytics tables* (`keyIncludeZeroValuesInAnalytics`) is on. It is off by default.
-  Then `isNotNull()` counts only facilities with a non-zero value. For variables where zero is a
+  values in analytics tables* (`keyIncludeZeroValuesInAnalytics`) is on *and* the data element
+  stores zeros. The setting is off by default. Then the completeness numerator counts only
+  non-zero values. For variables where zero is a
   normal report (stock-outs, notifiable diseases), say so and offer the two fixes in
   `references/metrics.md`.
+- **Attribute combinations** (partners, nationality, ...): expected reports count each
+  facility once per attribute option assigned to it, which COUNT completeness matches (the
+  `isNotNull` form counts facilities and is too low). Outlier thresholds are stored per option
+  and added up: if an option stops reporting (partner handover), its threshold continues for up
+  to 12 periods and outliers in the total are missed. Viewing the outlier indicators by
+  attribute option finds them (verified on 2.41-2.43).
+- **A data element in two data sets**: completeness counts all its values against the expected
+  reports of one data set and can exceed 100 % (866 % seen on real data). Check before you
+  configure.
 - Schedule a **job queue**: the threshold predictor job first, then the analytics job.
   Completeness and consistency indicators need only analytics.
 - Choose core variables deliberately (WHO DQA core indicators plus national priorities). Each

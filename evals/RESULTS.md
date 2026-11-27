@@ -88,6 +88,19 @@ is the final skill text, after two rounds of fixes.
 | #6 configure and verify the metrics (live, mutating) | 6/6 / 4/6 | not run |
 | **Total** | **40/40 / 22/40** | **34/34 / 17/34** |
 
+Update 2026-11-27 (skill text for tool 1.1.0: COUNT completeness, period guard, no weekly, attribute
+combinations). The cases whose content changed were rerun with Opus, case 1 and case 6 with revised
+assertions (the period guard or COUNT instead of "monthly layouts only"; COUNT completeness accepted):
+
+| Case | Opus with / without |
+|---|---|
+| #1 configure the DQ metrics by hand (offline) | 8/8 / 2/8 |
+| #2 DQ charts empty after the 2.43 upgrade (offline) | 6/6 / 1/6 |
+| #6 configure and verify the metrics (live, mutating, Sierra Leone 2.43.2.1) | 6/6 / 5/6 |
+
+In case 6 the with-skill run guarded every subExpression denominator and checked on the instance
+that a quarter shows no value; the baseline built a predictor chain.
+
 - Without the skill, both models build the legacy predictor chain with `SELECTED` (which
   silently stops on 2.43), skip the `isNotNull` guards, put the metrics on quarterly dashboards,
   regenerate min-max values with the built-in generator and add ANC 4 ≤ ANC 1 rules.

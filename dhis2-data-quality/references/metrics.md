@@ -12,7 +12,7 @@ reporting · 4. Outlier threshold and outlier indicators · 5. Zeros · 6. Other
 
 | Metric | Measures | Metadata |
 |---|---|---|
-| Data element completeness (%) | 100 × org units reporting a value / expected reports | 1 indicator |
+| Data element completeness (%) | 100 × values reported / expected reports | 1 indicator |
 | Facilities consistently reporting (%) | 100 × facilities reporting in *all* of the last 12 months / facilities with reporting history reporting in *any* of them | 1 indicator |
 | Values that are outliers (%) | 100 × values above the threshold / assessable values | 3 indicators + 1 predictor + 1 data element, shared by the three outlier rows |
 | Excluding outliers (%) | 100 × sum of non-outlier values / sum of assessable values | (shared) |
@@ -20,8 +20,12 @@ reporting · 4. Outlier threshold and outlier indicators · 5. Zeros · 6. Other
 
 Total per variable: **5 indicators, 1 predictor, 1 data element.**
 
-How it works: `subExpression(...)` is evaluated **per org unit and period at the level where
-data is registered**, before aggregation over time and up the hierarchy. A data element inside a
+How it works: `subExpression(...)` is evaluated **per org unit where data is registered and per
+period of the query**, before aggregation up the hierarchy. In a quarterly or yearly query it
+therefore works on quarterly or yearly totals, and gives wrong values (not blanks) unless the
+expression is guarded; see section 6. (Source: `JdbcSubexpressionQueryGenerator`, 2.41-2.43,
+groups by the query's dimensions and org unit, with the period column of the query's period
+type.) A data element inside a
 subExpression without a COC means the facility total across all disaggregations.
 `#{DE}.periodOffset(-n)` reads the value *n* periods before the period being evaluated.
 
@@ -52,15 +56,32 @@ Indicator, Percentage, not annualised.
 (`TWWbtMMWD51` is the data element, `JKuWbG5bWAu`/`UIQxmxgioxH` its COCs, `tQc4Gv2Jwco` the
 data set; example UIDs):
 
-| Approach | Numerator |
-|---|---|
-| No disaggregation | `subExpression( if( isNotNull(#{TWWbtMMWD51}), 1, 0))` |
-| One COC as proxy (e.g. BCG < 1 year) | `subExpression( if( isNotNull(#{TWWbtMMWD51.JKuWbG5bWAu}), 1, 0))` |
-| Any COC counts | `subExpression( if( isNotNull(#{TWWbtMMWD51}), 1, 0))` |
-| All COCs must have a value | `subExpression( if( isNotNull(#{TWWbtMMWD51.JKuWbG5bWAu}) && isNotNull(#{TWWbtMMWD51.UIQxmxgioxH}), 1, 0))` |
-| Count each COC with a value | `subExpression( if(isNotNull(#{TWWbtMMWD51.JKuWbG5bWAu}),1,0) + if(isNotNull(#{TWWbtMMWD51.UIQxmxgioxH}),1,0))`, with denominator × number of COCs |
+| Approach | Numerator | Denominator |
+|---|---|---|
+| No disaggregation | `#{TWWbtMMWD51}.aggregationType(COUNT)` | `R{tQc4Gv2Jwco.EXPECTED_REPORTS}` |
+| One COC (monitored alone, or as proxy for the total, e.g. BCG < 1 year) | `#{TWWbtMMWD51.JKuWbG5bWAu}.aggregationType(COUNT)` | `R{tQc4Gv2Jwco.EXPECTED_REPORTS}` |
+| Any COC counts | `subExpression( if( isNotNull(#{TWWbtMMWD51}), 1, 0))` | `R{tQc4Gv2Jwco.EXPECTED_REPORTS} * if([days] <= 31, 1, 0)` |
+| All COCs must have a value | `subExpression( if( isNotNull(#{TWWbtMMWD51.JKuWbG5bWAu}) && isNotNull(#{TWWbtMMWD51.UIQxmxgioxH}), 1, 0))` | as for "any", with the guard |
+| Count each COC with a value | `#{TWWbtMMWD51}.aggregationType(COUNT)` | `R{tQc4Gv2Jwco.EXPECTED_REPORTS} * 2` (number of COCs) |
 
-The Configuration Tool supports the first three.
+- **COUNT where there is at most one value per facility and period.** `.aggregationType(COUNT)`
+  counts stored values (rows), so it counts facility-months in any period: in a quarter it is
+  the pooled completeness of the three months. Verified against SQL on Sierra Leone and Lao data,
+  2.41-2.43. Plain COUNT on a disaggregated element counts each COC (wrong for "any").
+- **The subExpression forms** count facilities per *query* period: correct in months, wrong in
+  quarters and years (22 % instead of 56 %). Hence the period guard on their denominator: no
+  value in longer periods. `[days]` is the number of days of the query period; keep it outside
+  the subExpression, where it never works. Use `92` for quarterly data.
+- **Attribute combinations** (partners, nationality): expected reports count each facility once
+  per attribute option **assigned to it** (none if the options are not assigned to org units).
+  COUNT counts rows per option, so it matches; the subExpression forms count facilities and are
+  too low (a facility reporting for both of its partners shows 50 %).
+- **A data element in two data sets**: the numerator counts every value, the denominator only the
+  chosen data set's expected reports. Completeness can exceed 100 % (866 % on Lao data). Check
+  `dataSetElements` first.
+- **Nothing reported** in a period: the numerator has no rows, so the indicator is blank, not 0 %.
+
+The Configuration Tool (1.1.0+) supports the first three and generates exactly these forms.
 
 **Denominator: expected values.** Four options; the choice depends on how good the data set
 assignment is and what you want to measure:
@@ -105,9 +126,10 @@ subExpression(
       + ... offsets -2 to -11 ...
       + if(isNotNull(#{DE_UID}.periodOffset(-12)), 1, 0) > 0,
     1, 0))
+* if([days] <= 31, 1, 0)
 ```
 
-Write out every term; there is no loop syntax. The windows overlap at −12, so a facility that
+The last line is the period guard (section 6). Write out every term; there is no loop syntax. The windows overlap at −12, so a facility that
 reported in all 12 months always passes the history probe and the numerator can never exceed
 the denominator. Facilities with no history 12–24 months back are blank (new facilities do
 not drag the value down). Facilities with history but no report in the last 12 months are also
@@ -128,7 +150,7 @@ generated.
 | Output data element | the threshold data element |
 | Period type | the data's period type (Monthly) |
 | Organisation unit levels | the data collection level (usually facility) |
-| Org units providing data | **`DESCENDANTS`** (works everywhere; `SELECTED` produces nothing on 2.43.0–2.43.1) |
+| Org units providing data | **`DESCENDANTS`** (works everywhere; `SELECTED` produces nothing on 2.43, DHIS2-21966, still in 2.43.2.1) |
 | Sequential sample count | 12 (monthly); annual sample count 0; sequential skip count 0 |
 | Generator, modified z-score (recommended, k = 3.5) | `median(#{DE}) + 3.5 * (median(greatest(#{DE} - median(#{DE}), median(#{DE}) - #{DE})) / 0.6745)` with missing value strategy **`SKIP_IF_ANY_VALUE_MISSING`** |
 | Generator, mean + k·SD (k 2.0–4.0) | `avg(#{DE}) + (3.0 * stddevPop(#{DE}))` with **`SKIP_IF_ALL_VALUES_MISSING`** |
@@ -151,19 +173,19 @@ Thresholds appear in analytics only after a predictor run **and then** an analyt
 **Values that are outliers (%)**, Percentage
 ```
 Numerator:   subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), if(#{DE} > #{THR}, 1, 0), 0))
-Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), 1, 0))
+Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), 1, 0)) * if([days] <= 31, 1, 0)
 ```
 
 **Excluding outliers (%)**, Percentage
 ```
 Numerator:   subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), if(#{DE} <= #{THR}, #{DE}, 0), 0))
-Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), #{DE}, 0))
+Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), #{DE}, 0)) * if([days] <= 31, 1, 0)
 ```
 
 **Outlier values**, indicator type with **factor 1** (a Percentage type shows 8 as 800)
 ```
 Numerator:   subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), if(#{DE} > #{THR}, #{DE}, 0), 0))
-Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), if(#{DE} > #{THR}, 1, 0), 0)).aggregationType(MAX)
+Denominator: subExpression(if(isNotNull(#{DE}) && isNotNull(#{THR}), if(#{DE} > #{THR}, 1, 0), 0)).aggregationType(MAX) * if([days] <= 31, 1, 0)
 ```
 
 - The `isNotNull` guards are **required**. Inside subExpression DHIS2 substitutes 0 for a
@@ -186,12 +208,13 @@ Example at one facility (ANC 1):
 
 ## 5. Zeros
 
-The indicators read the analytics tables. For data elements with aggregation type Sum,
-analytics leaves out stored zeros unless the system setting **Include zero data values in
-analytics tables** (`keyIncludeZeroValuesInAnalytics`) is on. It is off by default. Check it:
-`GET /api/systemSettings/keyIncludeZeroValuesInAnalytics`.
+The indicators read the analytics tables. A stored zero reaches analytics only if the system
+setting **Include zero data values in analytics tables** (`keyIncludeZeroValuesInAnalytics`) is
+on **and** the data element has **Store zero data values** (`zeroIsSignificant`), or its
+aggregation type is an average (`JdbcAnalyticsTableManager`, 2.41-2.43). The setting is off by
+default. Check it: `GET /api/systemSettings?key=keyIncludeZeroValuesInAnalytics`.
 
-Effect: `isNotNull(#{DE})` counts facilities with a **non-zero** value. Completeness drops, and
+Effect when zeros are left out: the completeness numerator counts **non-zero** values only. Completeness drops, and
 consistency and outlier metrics quietly compute over the non-zero reporters only, with ratios
 that still look plausible. Elements with aggregation type Average are not affected. Predictors
 are not affected (they read stored values directly).
@@ -225,19 +248,47 @@ single-value chart with one period on columns works), and query the API with
 `dimension=pe:...`, not `filter=pe:...`.
 
 
-The expressions above are monthly. `periodOffset` follows the period type of the **query**: a
-monthly metric in a quarterly or yearly layout silently becomes "last 12 quarters/years". Use
-the metrics in layouts of their own period type only, and say so in dashboard descriptions.
+**Longer periods than the data's.** A subExpression is evaluated per query period, so a monthly
+metric in a quarterly or yearly layout is computed on quarterly or yearly totals: wrong values,
+not blanks (outliers 67 % instead of 17 % in a quarter; consistency becomes "last 12 quarters").
+The expressions above therefore carry the **period guard** `if([days] <= 31, 1, 0)` on every
+denominator that contains a subExpression, and completeness counts values instead. Result,
+verified against SQL on real data (Sierra Leone, Lao; 2.41.11, 2.42.7.1, 2.43.2.1):
 
-The Configuration Tool 1.1.0+ adapts the windows to the data set's period type:
+| Indicator | In the data's period type | In longer periods (quarter, half-year, year, financial year) |
+|---|---|---|
+| Completeness, COUNT form | value | value: pooled reports / pooled expected reports |
+| Completeness, "any disaggregation" | value | no value |
+| Outliers (%), excluding outliers (%), outlier values, consistency | value | no value |
 
-| Period type | Threshold window | Consistency window | History probe |
-|---|---|---|---|
-| Monthly | previous 12 months | last 12 months | 12–24 months back |
-| Quarterly | previous 8 quarters | last 4 quarters | 4–8 quarters back |
-| Weekly (all weekly types) | previous 52 weeks | last 12 weeks | 12–24 weeks back |
+For an annual review of outliers, use a pivot of the months. Composite DQ indices (weighted sums
+of `N{...}` indicators) read a blank component as 0: put the same guard on the index's
+denominator, otherwise it shows a wrong low value.
 
-Other period types are not supported by the tool.
+Configurations made with the Configuration Tool 1.0.x lack the guard and use the subExpression
+completeness numerator; the tool (1.1.0+) offers **Update expressions** on such cards. It
+rewrites the indicators in place, so dashboards keep working.
+
+The Configuration Tool 1.1.0+ adapts the windows and the guard to the data set's period type:
+
+| Period type | Threshold window | Consistency window | History probe | Guard |
+|---|---|---|---|---|
+| Monthly | previous 12 months | last 12 months | 12–24 months back | `[days] <= 31` |
+| Quarterly | previous 8 quarters | last 4 quarters | 4–8 quarters back | `[days] <= 92` |
+
+Weekly and other period types are not supported by the tool. Weekly data is mostly surveillance
+(IDSR), where a spike is an outbreak signal rather than a data error, and its low counts make the
+modified z-score flag many values (MAD = 0 in 20 % of thresholds and 10.6 % of values flagged on
+Lao IDSR data; mean + 3 SD flagged 2.7 %).
+
+**Attribute combinations and outliers.** The threshold predictor writes one threshold per
+attribute option, and the outlier indicators add values and thresholds across options. While all
+options report every period, the total is fine. When an option stops (partner handover) or
+reports irregularly, its threshold continues for up to 12 periods and is added to the others:
+outliers in the total are missed (threshold 243 instead of 118). View the outlier indicators **by
+attribute option** (category as dimension or filter) to find them; verified on 2.41-2.43. On
+2.42+, a newly created attribute category appears in analytics only after a cache clear
+(`POST /api/maintenance/cacheClear`) and an analytics run.
 
 ## 7. Scheduling
 
@@ -255,13 +306,17 @@ The earlier guide and tool built each metric from chains of up to 8 predictors a
 intermediate data elements (about 20 objects per variable). Facts to tell users:
 
 - They keep working on 2.41–2.42 and give the same aggregated values. No urgency there.
-- On **2.43 (as of 2.43.1)**, predictors with org units providing data set to "at selected
+- On **2.43** (DHIS2-21966; still present in 2.43.2.1: 0 predictions against 767 with `DESCENDANTS`), predictors with org units providing data set to "at selected
   level(s) only" (`SELECTED`) silently produce nothing. Sign: consistency and outlier values
   stop appearing for new periods after the upgrade, while thresholds continue (the old tool
   already used `DESCENDANTS` for the threshold predictor only).
 - Workaround: change the affected predictors to `DESCENDANTS`
   (`organisationUnitDescendants`). Durable fix: remove the old set and re-create it with the
   Configuration Tool (the stored predictor values are then replaced by query-time indicators).
+- Legacy metrics are stored facility-month flags and counts, so they sum correctly over quarters
+  and years: annual reviews built on them show pooled values. The current indicators show no
+  value there (section 6). Before replacing a legacy set, find favourites that use its
+  indicators in quarterly or yearly layouts, and tell their owners.
 - Legacy chains also need ordered jobs (threshold predictor first, then the others, then
   analytics). Stored values go stale when source data is edited, and facilities that stop
   reporting keep their last predictions.

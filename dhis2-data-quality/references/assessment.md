@@ -38,7 +38,7 @@ Analytics data items for a data set `<ds>`:
 | `<ds>.REPORTING_RATE_ON_TIME` | on-time reports / expected × 100 |
 | `<ds>.ACTUAL_REPORTS` | reports marked complete |
 | `<ds>.ACTUAL_REPORTS_ON_TIME` | complete within the timeliness window |
-| `<ds>.EXPECTED_REPORTS` | org units assigned × periods |
+| `<ds>.EXPECTED_REPORTS` | org units assigned × periods; with an attribute combination, × attribute options assigned to each org unit (none if no option is assigned) |
 
 ```
 GET /api/analytics?dimension=dx:<ds>.REPORTING_RATE;<ds>.REPORTING_RATE_ON_TIME;<ds>.ACTUAL_REPORTS;<ds>.EXPECTED_REPORTS
