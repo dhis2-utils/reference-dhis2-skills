@@ -156,6 +156,8 @@ are easy to get wrong:
   in 2.43.2.1).
 - Modified z-score threshold: missing value strategy `SKIP_IF_ANY_VALUE_MISSING`,
   sequential sample count 12 (monthly).
+  Wrap the generator in `if(count(#{DE}) >= 6, ..., 0)`: no threshold from fewer than 6 of the
+  12 months (4 of 8 quarters). Thresholds from a few months flag many normal values.
 - **Longer periods give wrong values, not blanks**, unless guarded. A subExpression is
   evaluated per facility per *query* period, so in a quarterly or yearly layout a monthly
   configuration works on quarterly totals (completeness 22 % instead of 56 % in a quarter).

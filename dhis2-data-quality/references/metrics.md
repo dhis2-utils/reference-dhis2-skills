@@ -34,8 +34,8 @@ Requirements and limits:
   2.40.2). Validate an expression with `GET /api/expressions/description?expression=<urlencoded>`:
   the body says `"status": "OK"` and `"message": "Valid"`, or names the problem (HTTP 200
   either way).
-- Not supported on the experimental Doris analytics backend (subExpression generates
-  PostgreSQL-specific SQL, DHIS2-21793).
+- Doris analytics backend: subExpression indicators need 2.42.7.1, 2.43.3 or later (earlier
+  versions generate PostgreSQL-specific SQL, DHIS2-21793).
 - Indicators are not annualised. Percentages use a Percentage type (factor 100).
 - Query cost is small for monthly charts and single values. Large facility × month pivots of the
   outlier indicators can take seconds on big databases.
@@ -152,8 +152,8 @@ generated.
 | Organisation unit levels | the data collection level (usually facility) |
 | Org units providing data | **`DESCENDANTS`** (works everywhere; `SELECTED` produces nothing on 2.43, DHIS2-21966, still in 2.43.2.1) |
 | Sequential sample count | 12 (monthly); annual sample count 0; sequential skip count 0 |
-| Generator, modified z-score (recommended, k = 3.5) | `median(#{DE}) + 3.5 * (median(greatest(#{DE} - median(#{DE}), median(#{DE}) - #{DE})) / 0.6745)` with missing value strategy **`SKIP_IF_ANY_VALUE_MISSING`** |
-| Generator, mean + k·SD (k 2.0–4.0) | `avg(#{DE}) + (3.0 * stddevPop(#{DE}))` with **`SKIP_IF_ALL_VALUES_MISSING`** |
+| Generator, modified z-score (recommended, k = 3.5) | `if(count(#{DE}) >= 6, median(#{DE}) + 3.5 * (median(greatest(#{DE} - median(#{DE}), median(#{DE}) - #{DE})) / 0.6745), 0)` with missing value strategy **`SKIP_IF_ANY_VALUE_MISSING`** |
+| Generator, mean + k·SD (k 2.0–4.0) | `if(count(#{DE}) >= 6, avg(#{DE}) + (3.0 * stddevPop(#{DE})), 0)` with **`SKIP_IF_ALL_VALUES_MISSING`** |
 
 Why these settings:
 - Modified z-score: median and MAD are barely moved by the outliers you want to detect. With
@@ -161,6 +161,12 @@ Why these settings:
   threshold to ~3,900 and hides any smaller repeat error. The modified-Z threshold stays ~250.
 - `SKIP_IF_ANY_VALUE_MISSING` is required for the nested `median()`: otherwise missing months are
   filled with 0 and the MAD is wrong. Months without data are then left out of the window.
+- **Minimum history:** the `if(count(#{DE}) >= 6, ..., 0)` wrapper writes a threshold only when
+  6 of the 12 previous months have a value (4 of 8 quarters for quarterly data). The 0 is not
+  stored (the threshold element does not store zeros), so the period is not assessable. Without
+  it, thresholds from 1-5 months flagged 21.6 % of values against 4.0 % with 6+ months (SL
+  2.43.2.1, ANC 1st visit). The wrapper writes identical thresholds otherwise; verified for both
+  methods (`count()` ignores missing months under both missing value strategies).
 - If all 12 values are identical, MAD = 0 and any increase is an outlier. Use mean + SD for
   such flat series. DHIS2's built-in outlier tools share this property.
 
@@ -310,6 +316,9 @@ intermediate data elements (about 20 objects per variable). Facts to tell users:
   level(s) only" (`SELECTED`) silently produce nothing. Sign: consistency and outlier values
   stop appearing for new periods after the upgrade, while thresholds continue (the old tool
   already used `DESCENDANTS` for the threshold predictor only).
+- To check an instance: compare the newest period with values from these predictors with the
+  upgrade date. Values from before the upgrade stay; nothing new is added. (Root cause: on 2.43 a
+  `SELECTED` predictor finds only data stored on the running user's own org units.)
 - Workaround: change the affected predictors to `DESCENDANTS`
   (`organisationUnitDescendants`). Durable fix: remove the old set and re-create it with the
   Configuration Tool (the stored predictor values are then replaced by query-time indicators).
