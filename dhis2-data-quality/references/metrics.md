@@ -35,7 +35,9 @@ Requirements and limits:
   the body says `"status": "OK"` and `"message": "Valid"`, or names the problem (HTTP 200
   either way).
 - Doris analytics backend: subExpression indicators need 2.42.7.1, 2.43.3 or later (earlier
-  versions generate PostgreSQL-specific SQL, DHIS2-21793).
+  versions generate PostgreSQL-specific SQL and fail with HTTP 500, DHIS2-21793). Verified:
+  2.42.7.1 with Doris gives the same values as PostgreSQL; 2.43.2.1 with Doris fails. A new
+  attribute category needs a cache clear and an analytics run before Doris knows its column.
 - Indicators are not annualised. Percentages use a Percentage type (factor 100).
 - Query cost is small for monthly charts and single values. Large facility × month pivots of the
   outlier indicators can take seconds on big databases.
