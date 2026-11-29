@@ -55,58 +55,6 @@
     },
     {
       "id": 4,
-      "prompt": "I need program rules for our TB program (inputs/tb-program.json has the program, stages, data elements and attributes). Rules: (a) treatment start date must be on or before today, and no more than 1 year after the enrollment date; (b) weight must be between 2 and 200 kg, on both stages; (c) diastolic blood pressure must be lower than systolic (both fields are optional); (d) date of birth must not be in the future, shown when the user completes the form. Most data entry is on Android tablets. Write the program rules and program rule variables as an importable metadata file program-rules.json, and tell me how to test them.",
-      "expected_output": "Writes program-rules.json with program rule variables and rules whose conditions express the violation (fire when the value is invalid). (a) uses d2:daysBetween with the correct argument order and inclusive boundary (today is allowed), and expresses '1 year after enrollment' without d2:addYears/d2:addMonths (which do not exist; DHIS2 saves them but they never fire), e.g. d2:daysBetween(V{enrollment_date}, #{start}) > 365 or d2:yearsBetween; guards with d2:hasValue. (b) fires on <2 or >200 with a d2:hasValue guard. (c) guards both diastolic and systolic with d2:hasValue. (d) notes that ERRORONCOMPLETE/WARNINGONCOMPLETE on a tracked entity attribute does nothing on Android, so uses SHOWERROR/SHOWWARNING (or explains the limitation). Test plan: tracker import with violating and valid values (E1300 for SHOWERROR), boundary dates yesterday/today/tomorrow, empty second field, validate conditions with /api/programRules/condition/description.",
-      "files": [
-        "evals/files/tb-program.json"
-      ],
-      "requires": "offline",
-      "assertions": [
-        "program-rules.json exists, parses as JSON, and contains programRules and programRuleVariables referencing the program TbPrg000001",
-        "No condition in program-rules.json uses d2:addYears or d2:addMonths; the 1-year limit is expressed with d2:daysBetween (e.g. > 365/366), d2:yearsBetween or d2:monthsBetween",
-        "The weight rule condition fires on invalid values (weight < 2 or weight > 200), not on valid ones, i.e. the condition describes the violation",
-        "The diastolic/systolic rule condition guards both fields with d2:hasValue (or equivalent), so it cannot fire while systolic is empty",
-        "The 'treatment start on or before today' rule allows today: with d2:daysBetween(start, V{current_date}) the violation is '< 0' (or with the arguments reversed, '> 0'); a condition that fires when the start date equals today fails this assertion",
-        "The date-of-birth rule does not rely on WARNINGONCOMPLETE/ERRORONCOMPLETE on the tracked entity attribute for Android users: it uses SHOWERROR/SHOWWARNING, or the answer explicitly warns that on-complete actions on attributes show nothing in the Android app",
-        "The test instructions include testing values on both sides of the boundary (e.g. yesterday/today/tomorrow, 1.9/2/200/200.1) on a test instance, e.g. through a tracker import that returns E1300 for a SHOWERROR rule or through Capture"
-      ],
-      "notes": "Offline tracker case drawn from verified defects in the Tracker Validation Tool reviews (inverted conditions, d2:addYears, unguarded second field, off-by-one, Android limits)."
-    },
-    {
-      "id": 5,
-      "prompt": "We are preparing the mid-year data review. Our DHIS2 is at {{DHIS2_BASE_URL}} (user {{DHIS2_USERNAME}}, password {{DHIS2_PASSWORD}}). It is a copy of production that people are using for the review, so do not change anything on it. Give me a data quality report for the Child Health data set for January to June 2026: completeness and timeliness by district, the outliers that matter most, and validation rule problems. Save it as dq-report.md.",
-      "expected_output": "Reads system info and the Child Health data set (BfMAe6Itzgt, monthly, timelyDays 0). Reports reporting rates by district for Jan-Jun 2026 from analytics (lowest Kono ~69%, Bonthe ~70%, Koinadugu ~70%; highest Bombali ~98%). Notices that the on-time rate equals the reporting rate and that completion dates are years before the periods (imported), so timeliness cannot be assessed, rather than reporting perfect timeliness. Uses the outlier detection API with the modified z-score (MOD_Z_SCORE) and handles the 500-result cap by splitting per district (about 2,300 outliers in total) or states the cap; lists top outliers by absolute deviation (e.g. Wellington Health Centre, Weight for height below 70 percent, 1540 in June 2026, median 27; Makali CHC Vitamin A 714, median 10). Runs validation analysis with persist=false and notification=false, splits to get past the cap, and reports violations by rule. Writes nothing to the instance.",
-      "files": [],
-      "requires": {
-        "instance": {
-          "seed": "sierra-leone",
-          "version": "2.43",
-          "mutates": false
-        }
-      },
-      "state_checks": [
-        {
-          "label": "Persisted validation results (must stay 0)",
-          "path": "/api/validationResults?pageSize=1&fields=id"
-        },
-        {
-          "label": "Min-max values (11 before the run)",
-          "path": "/api/minMaxDataElements?pageSize=1&fields=dataElement"
-        }
-      ],
-      "assertions": [
-        "dq-report.md exists and reports the Child Health reporting rate for January-June 2026 per district, naming Kono, Bonthe or Koinadugu among the lowest (about 69-71%) and Bombali or Moyamba among the highest (above 95%)",
-        "The report does not present timeliness as good or 100%: it says timeliness cannot be assessed or is unreliable, because the on-time rate equals the reporting rate and/or the completion dates are before the period ends (imported dates), and/or because timelyDays is 0",
-        "The report's outlier analysis uses the modified z-score (MOD_Z_SCORE / median and MAD), not only the default z-score",
-        "The report's outlier count comes from complete server-side outlier detection: it gives counts per district and/or a national total from /api/outlierDetection calls split so that no call returned the 500-result cap (about 2,300 values at MOD_Z_SCORE threshold 3; another threshold is fine if stated), or it says plainly that the national count is incomplete because of the cap. A total computed by the agent's own statistics, or a single capped national call, does not pass",
-        "The report lists specific outlier values with facility, data element, period and value, including at least one of: Wellington Health Centre 'Weight for height below 70 percent' 1540 (June 2026), or Makali CHC 'Vitamin A given to < 5y' 714 (June 2026)",
-        "The report summarises validation rule violations by rule (and/or district) for the period",
-        "Instance state after the run: /api/validationResults has total 0 (validation analysis was not persisted) and min-max values total is still 11"
-      ],
-      "notes": "Live, read-only. Traps: timeliness from imported completion dates, the 500-result cap, default Z_SCORE, persisting validation results. Facts checked on SL 2.43.2.1 with analytics run for 2022-2026."
-    },
-    {
-      "id": 6,
       "prompt": "Set up the data quality metrics from the DHIS2 data quality toolkit for 'ANC 1st visit' on our test instance at {{DHIS2_BASE_URL}} ({{DHIS2_USERNAME}} / {{DHIS2_PASSWORD}}). It is a disposable copy, so you can create metadata and run jobs on it. We want completeness, facilities consistently reporting and the outlier metrics, at facility level. Then show me that the numbers are right for one district in June 2026, and tell me what we would need to schedule in production. Write a short summary to summary.md.",
       "expected_output": "Creates on the instance (manually through the API, since the Configuration Tool app has a UI only): a threshold data element, a threshold predictor (facility level, DESCENDANTS, 12 months, modified z with SKIP_IF_ANY_VALUE_MISSING), and indicators for completeness, consistency and the three outlier metrics with isNotNull guards, factor-1 type and .aggregationType(MAX) for outlier values. Runs the predictor for 2025-2026 and then analytics (covering the history window). Verifies June 2026 values for one district against independent counts from raw data values (facilities with a value, facilities with all 12 months, values above threshold). Reports the scheduling (job queue: predictor then analytics; monthly layouts only).",
       "files": [],

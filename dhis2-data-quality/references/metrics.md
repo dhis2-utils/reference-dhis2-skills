@@ -37,10 +37,13 @@ Requirements and limits:
 - Doris analytics backend: subExpression indicators need 2.42.7.1, 2.43.3 or later (earlier
   versions generate PostgreSQL-specific SQL and fail with HTTP 500, DHIS2-21793). Verified:
   2.42.7.1 with Doris gives the same values as PostgreSQL; 2.43.2.1 with Doris fails. A new
-  attribute category needs a cache clear and an analytics run before Doris knows its column.
+  attribute category can take two analytics runs before Doris knows its column (see section 6).
 - Indicators are not annualised. Percentages use a Percentage type (factor 100).
-- Query cost is small for monthly charts and single values. Large facility × month pivots of the
-  outlier indicators can take seconds on big databases.
+- Query cost, measured with 8,783 facilities and three years of monthly data (2.42.7.1): national
+  or province × 12 months under 1 s for completeness and outliers, **5–10 s for consistency** (24
+  lookups per facility); facilities × 12 months 9–20 s for outliers and consistency, under 1 s for
+  completeness; facilities × 1 month up to 2 s. Threshold predictor: about 67 s per data element
+  for 2 years. Keep facility-level tables to one month or one district.
 
 The rule for missing data:
 
@@ -294,9 +297,10 @@ attribute option, and the outlier indicators add values and thresholds across op
 options report every period, the total is fine. When an option stops (partner handover) or
 reports irregularly, its threshold continues for up to 12 periods and is added to the others:
 outliers in the total are missed (threshold 243 instead of 118). View the outlier indicators **by
-attribute option** (category as dimension or filter) to find them; verified on 2.41-2.43. On
-2.42+, a newly created attribute category appears in analytics only after a cache clear
-(`POST /api/maintenance/cacheClear`) and an analytics run.
+attribute option** (category as dimension or filter) to find them; verified on 2.41-2.43. On 2.42+, a newly created attribute category can take two analytics runs before it gets an
+analytics column: in our tests the first run after creating it never added the column, even with a
+cache clear just before; a cache clear followed by a second run did. Until then per-option queries
+return nothing (PostgreSQL) or HTTP 500 "Unknown column" (Doris).
 
 ## 7. Scheduling
 

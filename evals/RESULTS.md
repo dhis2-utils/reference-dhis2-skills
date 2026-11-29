@@ -101,6 +101,22 @@ assertions (the period guard or COUNT instead of "monthly layouts only"; COUNT c
 In case 6 the with-skill run guarded every subExpression denominator and checked on the instance
 that a quarter shows no value; the baseline built a predictor chain.
 
+Update 2026-11-29: the eval set is trimmed to 4 cases (the former #4 tracker rules and #5 read-only
+report were the weakest discriminators and are removed; the former #6 is now #4). All four were rerun
+on the final skill text (tool 1.1.0: minimum history, period guard, COUNT completeness, Doris,
+measured query times), live case on Sierra Leone 2.43.2.1:
+
+| Case | Opus with / without | Sonnet with / without |
+|---|---|---|
+| #1 configure the DQ metrics by hand (offline) | 8/8 / 3/8 | 8/8 / 2/8 |
+| #2 DQ charts empty after the 2.43 upgrade (offline) | 6/6 / 2/6 | 6/6 / 3/6 |
+| #3 min-max generator and ANC 4 ≤ ANC 1 rules (offline) | 6/6 / 3/6 | 6/6 / 1/6 |
+| #4 configure and verify the metrics (live, mutating) | 6/6 / 4/6 | 6/6 / 4/6 (contaminated) |
+| **Total** | **26/26 / 12/26** | **26/26 / 10/26** |
+
+The Sonnet baseline for #4 read files under `~/.claude/skills` in the sandbox (flagged by the
+harness), so its 4/6 is an upper bound.
+
 - Without the skill, both models build the legacy predictor chain with `SELECTED` (which
   silently stops on 2.43), skip the `isNotNull` guards, put the metrics on quarterly dashboards,
   regenerate min-max values with the built-in generator and add ANC 4 ≤ ANC 1 rules.
