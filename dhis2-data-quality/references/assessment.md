@@ -74,8 +74,9 @@ Interpreting:
 
 Data set completeness says a form arrived, not that a key variable was filled in. Two ways:
 
-**Configured metric** (one indicator per variable, with facility counting by
-`subExpression`): see `metrics.md`. Use for core variables on dashboards.
+**Configured metric** (one indicator per variable, counting values with
+`.aggregationType(COUNT)` or a stored "reported" flag): see `metrics.md`. Use for core
+variables on dashboards.
 
 **Ad hoc, many elements at once.** Count reported values with `aggregationType=COUNT` next
 to the actual or expected reports:
@@ -94,7 +95,7 @@ element total COUNT with the number of reports.
 Zeros: if the element does not store zeros (`zeroIsSignificant: false`), a facility with
 nothing to report and a facility that did not report look the same. Assess completeness only
 for elements that nearly every facility reports as > 0, or say the limitation. Also see
-`metrics.md` section 5 on zeros in analytics.
+`metrics.md` section 9 on zeros.
 
 ## 4. Outliers
 

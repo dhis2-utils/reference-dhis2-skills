@@ -10,7 +10,7 @@ Contents: 1. Dashboards · 2. Minimum standards · 3. SOPs · 4. Scheduling ·
 
 The main way to push DQ analysis to users. Plan them by:
 
-- **Core variables.** Configured metrics cost 7 objects per variable, so pick a deliberate
+- **Core variables.** Configured metrics cost 13-15 objects and a share of the nightly predictor jobs per variable, so pick a deliberate
   set: the core indicators recommended in the WHO DQA toolkit for the programmes concerned,
   plus national priority indicators. Take the list from the current WHO DQA material rather
   than from memory.
@@ -32,7 +32,9 @@ A typical national-to-district DQ dashboard per core variable:
 - Outlier table for the last 3–6 months.
 - Configured outlier metrics: % outliers trend; outlier values pivot by facility.
 
-The configured metrics must be shown in layouts of their own period type (monthly).
+The configured metrics also work in quarterly and annual layouts, as pooled shares of
+facility-months, once past periods are backfilled (`metrics.md` sections 7 and 10). Older
+query-time configurations work only in their own period type (`metrics.md` section 12).
 Denominator and external consistency checks change at most yearly and belong on a separate
 annual review dashboard, not the routine one.
 
@@ -82,17 +84,25 @@ The toolkit links a DQ SOP template (Google Doc) as a starting point.
 ## 4. Scheduling
 
 Scheduler app:
-- **Job queue** at night: predictor job (DQ threshold predictor group) → analytics table job →
-  (optional) monitoring job for validation notifications. A queue starts each job when the
-  previous one finishes.
+- **Job queue** at night: threshold predictor job → flag predictor job (configured DQ
+  metrics) → analytics table job → (optional) monitoring job for validation notifications. A
+  queue starts each job when the previous one finishes. Relative start windows and backfill of
+  past periods: `metrics.md` section 10.
 - The analytics job has an **outlier step** that builds the data for outlier tables. On large
   databases it can take about as long as the aggregate tables. If the nightly job would run
   into working hours, set *Skip outliers* in the nightly job and run a separate analytics job
   with outliers weekly.
 - The Data Quality Workbench `dq-monitor` runs **outside** DHIS2 (cron on its server). Its
   output is data values, so time it to finish before the analytics job.
-- Legacy predictor chains need their predictor jobs in order (threshold first) in the same
+- Older predictor chains need their predictor jobs in order (threshold first) in the same
   queue.
+- **Predictor jobs on 2.43 (2.43.0-2.43.2.1)**: a job or group run with several predictors
+  stops after the first predictor that writes values. The others fail with `could not
+  initialize proxy ... no Session`, and the job still ends `COMPLETED` (not on 2.41 or 2.42;
+  probable cause DHIS2-19679). Use one PREDICTOR job per predictor in a queue, or a script
+  that runs each predictor, and check job progress
+  (`GET /api/jobConfigurations/<id>/progress`) for `ERROR` items. This applies to every
+  predictor job, not only the DQ metrics.
 - Time every job on a test server with a copy of production before you set the schedule.
 
 ## 5. Tools: what to recommend
@@ -104,7 +114,7 @@ functions where they do the job.
 |---|---|---|
 | Data Quality app (core) | Validation analysis, outlier detection, follow-up | Ad hoc review by DQ staff |
 | Data Visualizer (core) | Reporting rates, outlier tables (2.41+), scatter, year-over-year | Dashboards |
-| Data Quality Configuration Tool (`dhis2-utils/tool-dq-helper`) | DHIS2 app; generates the configured metrics (1 predictor, 1 data element, 5 indicators per variable); 2.41+; weekly/quarterly from 1.1.0 | Core variable metrics |
+| Data Quality Configuration Tool (`dhis2-utils/tool-dq-helper`) | DHIS2 app; generates the configured metrics (4-5 predictors, 4-5 data elements, 5 indicators per variable); 2.41+; monthly and quarterly data sets | Core variable metrics |
 | Data Quality Workbench (`dhis2-utils/tool-dq-workbench`) | Python tool: web interface (no login) + scheduled `dq-monitor` command. Stores counts of outliers (per data set) and validation violations (per rule group) as data values; generates min-max values; stores daily snapshots of integrity check results | Trends in counts on dashboards; min-max generation |
 | Tracker Validation Tool (`dhis2-utils/tool-tracker-validation-generator`) | DHIS2 app, experimental; generates program rules for dates and numbers | Tracker validation baselines |
 | Data Quality Annual Report app (App Hub) | Annual DQ report | Discrete (annual) review |

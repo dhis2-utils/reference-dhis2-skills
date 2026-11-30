@@ -44,9 +44,12 @@ review is where implementations struggle most, and where the toolkit focuses.
 
 Get these facts first. Several answers change with them.
 
-- **DHIS2 version** (`GET /api/system/info` → `version`). The configured metrics need
-  `subExpression()` with `periodOffset()`: DHIS2 2.41+ (backported to 2.40.2). Outlier tables
-  and the min-max bulk endpoints need 2.41+. A legacy predictor bug affects 2.43.
+- **DHIS2 version** (`GET /api/system/info` → `version`). The Data Quality Configuration Tool,
+  outlier tables and the min-max bulk endpoints need 2.41+. Two 2.43 predictor
+  regressions, both silent: predictors set to `SELECTED` produce nothing (DHIS2-21966, fixed on
+  the 2.43 branch, still in 2.43.2.1), and a group run or predictor job with several
+  predictors stops after the first one that writes values (`no Session` in the job progress,
+  job still `COMPLETED`; 2.43.0-2.43.2.1). On 2.43, run one predictor per job, in a queue.
 - **Is the instance disposable?** Treat it as production unless you created it or the user
   says so. On production, assessment is fine (read-only) and configuration is a proposal plus
   an import file, not a write.
@@ -58,10 +61,10 @@ Get these facts first. Several answers change with them.
   are missing or old. A restored copy can report a date while its tables are missing, so confirm
   with one small analytics query. The outlier detection and validation analysis APIs read raw
   data values (except rules that use program indicators).
-- **Period type of the data set** (monthly, quarterly, weekly). The configured metrics and
-  their windows depend on it. The configuration tool supports monthly and quarterly data sets.
+- **Period type of the data set** (monthly, quarterly, weekly). The configured DQ metrics and
+  their windows depend on it. They support monthly and quarterly data sets.
 - **Attribute combination of the data set** (partners, nationality, ...). It changes what
-  expected reports count and how outlier thresholds add up; see `references/metrics.md`.
+  expected reports count and how the configured metrics behave; see `references/metrics.md`.
 - **Who will use the result** (national analysts, district officers, facility staff). This
   decides between proportions (analytical) and lists of values to follow up (operational).
 
@@ -132,73 +135,68 @@ errors, which rules misfire, what to do.
 ### The configured DQ metrics (core variables)
 
 Three metrics need metadata per assessed data element: data element completeness, facilities
-consistently reporting, and the outlier metrics. The current design (DHIS2 2.41+) uses
-**5 indicators, 1 predictor and 1 data element** per variable. Only the outlier threshold is a
-stored predictor value. Everything else is computed at query time with `subExpression()` and
-`periodOffset()`.
+consistently reporting, and the outlier metrics (outliers (%), outlier values, excluding
+outliers (%)). They are built from an outlier threshold and per-facility flags that
+predictors store; the indicators count or sum the flags, so every metric adds up correctly
+in quarters and years. Per variable: a threshold predictor, flag predictors for outliers and
+for "reported in all" and "reported in any" of the last N periods, a "reported" flag for some
+completeness options, one output data element each, and 5 indicators.
+`references/metrics.md` has the meaning of each metric, the generators, settings and
+expressions; use them exactly.
 
-**Recommend the Data Quality Configuration Tool** (`dhis2-utils/tool-dq-helper`, a DHIS2
-app) for creating them. It generates, previews, imports, tracks and removes the full set with
-consistent names and groups. Version 1.1.0 and later handle monthly and quarterly data sets,
-not weekly (weekly data is mostly surveillance, where a spike is an outbreak signal, and low
-counts make outlier methods flag many normal values). Configurations from 1.0.x get an
-**Update expressions** button in the app. Configure by hand only when the app cannot be
-installed, and then use the expressions in `references/metrics.md` exactly. The details that
-are easy to get wrong:
+Configure them with the **Data Quality Configuration Tool** (`dhis2-utils/tool-dq-helper`, a
+DHIS2 app), which generates, previews, imports, tracks and removes the full set, or by hand
+when the app cannot be installed. Monthly and quarterly data sets only, not weekly (weekly
+data is mostly surveillance, where a spike is an outbreak signal). The details that are easy
+to get wrong:
 
-- Guard every outlier expression with `isNotNull(#{DE}) && isNotNull(#{THR})`. Inside a
-  subExpression, a missing value compares as 0, so without the guard a facility with no
-  threshold yet shows 100% outliers.
-- The *Outlier values* indicator needs an indicator type with **factor 1**, and its
-  denominator needs `.aggregationType(MAX)`.
-- The threshold predictor uses **`organisationUnitDescendants: DESCENDANTS`** at the data
-  collection level. `SELECTED` silently produces nothing on 2.43 (DHIS2-21966, still present
-  in 2.43.2.1).
-- Modified z-score threshold: missing value strategy `SKIP_IF_ANY_VALUE_MISSING`,
-  sequential sample count 12 (monthly).
-  Wrap the generator in `if(count(#{DE}) >= 6, ..., 0)`: no threshold from fewer than 6 of the
-  12 months (4 of 8 quarters). Thresholds from a few months flag many normal values.
-- **Longer periods give wrong values, not blanks**, unless guarded. A subExpression is
-  evaluated per facility per *query* period, so in a quarterly or yearly layout a monthly
-  configuration works on quarterly totals (completeness 22 % instead of 56 % in a quarter).
-  Two fixes, both verified on 2.41-2.43 with real data:
-  - completeness numerator `#{DE}.aggregationType(COUNT)` (or `#{DE.COC}...` for one
-    disaggregation or a proxy): correct in every period;
-  - every other denominator that contains a subExpression is multiplied by the **period guard**
-    `if([days] <= 31, 1, 0)` (92 for quarterly data), outside the subExpression: no value in
-    longer periods instead of a wrong one. Inside a subExpression `[days]` does not work.
-  The period must be on rows or columns for consistency: with the period as a filter,
-  analytics rejects indicators that use `periodOffset` (HTTP 409, E7152).
-- **Zeros**: analytics leaves out stored zeros unless the system setting *Include zero data
-  values in analytics tables* (`keyIncludeZeroValuesInAnalytics`) is on *and* the data element
-  stores zeros. The setting is off by default. Then the completeness numerator counts only
-  non-zero values. For variables where zero is a
-  normal report (stock-outs, notifiable diseases), say so and offer the two fixes in
-  `references/metrics.md`.
-- **Attribute combinations** (partners, nationality, ...): expected reports count each
-  facility once per attribute option assigned to it, which COUNT completeness matches (the
-  `isNotNull` form counts facilities and is too low). Outlier thresholds are stored per option
-  and added up: if an option stops reporting (partner handover), its threshold continues for up
-  to 12 periods and outliers in the total are missed. Viewing the outlier indicators by
-  attribute option finds them (verified on 2.41-2.43).
-- **A data element in two data sets**: completeness counts all its values against the expected
-  reports of one data set and can exceed 100 % (866 % seen on real data). Check before you
-  configure.
-- Schedule a **job queue**: the threshold predictor job first, then the analytics job.
-  Completeness and consistency indicators need only analytics.
+- The outlier generator must check **`isNotNull(#{THR})`**. In a predictor a missing threshold
+  reads as 0, so without the check every value in a facility's first months is stored as an
+  outlier.
+- Every predictor uses **`organisationUnitDescendants: DESCENDANTS`** at the data collection
+  level. `SELECTED` writes nothing on 2.43 (DHIS2-21966, still in 2.43.2.1).
+- Threshold: modified z-score with `SKIP_IF_ANY_VALUE_MISSING`, 12 months (8 quarters),
+  wrapped in `if(count(#{X}) >= 6, ..., 0)` (4 for quarterly) so that no threshold comes from a
+  few months.
+- Output data elements set `zeroIsSignificant: false` and stay out of data sets. Numerators
+  that must show 0 % wrap stored flags in `firstNonNull(..., 0)`. *Outlier values* needs an
+  indicator type with **factor 1**.
+- Completeness of a disaggregated total needs the stored "reported" flag (or one COC as a
+  proxy): COUNT on a disaggregated element counts each COC.
+- **Jobs in order**, in one job queue: thresholds (relative start -365 days), then flags (-92
+  days monthly, -183 quarterly), then analytics. On 2.43, one job per predictor (thresholds
+  first), because multi-predictor jobs stop after the first predictor that writes values.
+- **Backfill**: a new or converted configuration has no flags for past periods, so past
+  quarters and years are blank or partial. Run the threshold predictors, then the flag
+  predictors, one year at a time, off-hours, then analytics. Check the number of predictions
+  each run reports and the job progress for `ERROR`.
+- In a quarter or year the metrics are pooled shares of facility-months, not averages of
+  monthly percentages. Stored flags outside the job windows go stale when data are edited
+  late.
+- **Zeros**: the metrics need no zero settings. A 0 that the source element does not store
+  counts as not reported. A country can choose to store and include zeros; see the reference.
+- **Attribute combinations**: metrics are per attribute option, and per-option views work.
+  **A data element in two data sets** can push completeness over 100 %.
+- Values verified on 2.41.11, 2.42.7.1 and 2.43.2.1, including per-option values, financial
+  years and the period as a filter; Doris on 2.42.7.1 and 2.43.2.1 (`references/metrics.md`
+  section 13).
 - Choose core variables deliberately (WHO DQA core indicators plus national priorities). Each
-  variable adds 7 objects that someone must maintain.
+  variable adds 13-15 objects and a share of the nightly jobs.
 
-**Legacy configurations** (chains of up to 8 predictors and 8 intermediate data elements, from
-the old guide or the old tool) keep working on 2.41–2.42. On 2.43 their `SELECTED` predictors
-stop: consistency and outlier values disappear for new periods while thresholds continue
-(the old tool already set the threshold predictor to `DESCENDANTS`, the others to `SELECTED`).
-Find them with `GET /api/predictors?filter=organisationUnitDescendants:eq:SELECTED&fields=id,name,predictorGroups[name]&paging=false`.
-Quick fix: switch those predictors to `DESCENDANTS`, re-run them for the missed months, then
-run analytics. While the old chain is in use, its jobs must run in order in one job queue:
-threshold predictors first, then the comparison predictors, then analytics. Durable fix:
-remove the old set and re-create it with the Configuration Tool, trying it on a copy of the
-database first (values change slightly, see `references/metrics.md` section 8).
+**Older configurations** (`references/metrics.md` section 12). Recognise them by their
+features:
+
+- **Predictor chains** (up to 8 predictors and 8 intermediate data elements per variable),
+  often with `SELECTED` predictors and outlier generators without `isNotNull(#{THR})`. On 2.43
+  the `SELECTED` predictors stop: consistency and outlier values disappear for new periods
+  while thresholds continue. Find them with
+  `GET /api/predictors?filter=organisationUnitDescendants:eq:SELECTED&fields=id,name,predictorGroups[name]&paging=false`.
+  Fix by adopting them by hand, which keeps the stored history: set `DESCENDANTS`, add
+  the threshold check, point the indicators at them with the current expressions, re-run the missed periods, then retire the other intermediates.
+- **Query-time indicators** (one threshold predictor; indicators with `subExpression()` and
+  `periodOffset()`, often with a `[days]` guard): wrong or blank in quarters and years. Fix by
+  converting them to stored flags (the tool's **Update configuration** action, or by hand),
+  then backfill.
 
 ### Validation rules and min-max values
 
