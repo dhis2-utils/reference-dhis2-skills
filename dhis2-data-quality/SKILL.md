@@ -176,6 +176,8 @@ to get wrong:
 - **Zeros**: the metrics need no zero settings. A 0 that the source element does not store
   counts as not reported. A country can choose to store and include zeros; see the reference.
 - **Attribute combinations**: metrics are per attribute option, and per-option views work.
+  A new attribute category can need two analytics runs before per-option queries return
+  values.
   **A data element in two data sets** can push completeness over 100 %.
 - Values verified on 2.41.11, 2.42.7.1 and 2.43.2.1, including per-option values, financial
   years and the period as a filter; Doris on 2.42.7.1 and 2.43.2.1 (`references/metrics.md`
@@ -192,7 +194,8 @@ features:
   while thresholds continue. Find them with
   `GET /api/predictors?filter=organisationUnitDescendants:eq:SELECTED&fields=id,name,predictorGroups[name]&paging=false`.
   Fix by adopting them by hand, which keeps the stored history: set `DESCENDANTS`, add
-  the threshold check, point the indicators at them with the current expressions, re-run the missed periods, then retire the other intermediates.
+  the threshold check, point the indicators at them with the current expressions, re-run
+  the missed periods, then retire the other intermediates.
 - **Query-time indicators** (one threshold predictor; indicators with `subExpression()` and
   `periodOffset()`, often with a `[days]` guard): wrong or blank in quarters and years. Fix by
   converting them to stored flags (the tool's **Update configuration** action, or by hand),

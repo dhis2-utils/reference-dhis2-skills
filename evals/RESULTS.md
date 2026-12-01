@@ -116,6 +116,10 @@ final skill text (tool 1.1.0 with the minimum threshold history, Doris and measu
 The Sonnet #4 baseline is excluded as contaminated: the agent read skills installed in the test
 machine's `~/.claude/skills`. Every with-skill run loaded the skill.
 
+Not rerun since: on 2026-11-30 the skill was rewritten for stored per-facility flags (tool 1.2.0), and
+the assertions of cases 1, 2 and 4 were changed to match. The table above describes the earlier text and
+the earlier assertions. It does not show how the current skill scores.
+
 Update 2026-11-29: the eval set is trimmed to 4 cases (the former #4 tracker rules and #5 read-only
 report were the weakest discriminators and are removed; the former #6 is now #4). All four were rerun
 on the final skill text (tool 1.1.0: minimum history, period guard, COUNT completeness, Doris,
