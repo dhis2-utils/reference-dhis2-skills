@@ -159,17 +159,20 @@ to get wrong:
   wrapped in `if(count(#{X}) >= 6, ..., 0)` (4 for quarterly) so that no threshold comes from a
   few months.
 - Output data elements set `zeroIsSignificant: false` and stay out of data sets. Numerators
-  that must show 0 % wrap stored flags in `firstNonNull(..., 0)`. *Outlier values* needs an
+  that must show 0 % (completeness included) are wrapped in `firstNonNull(..., 0)`. *Outlier values* needs an
   indicator type with **factor 1**.
 - Completeness of a disaggregated total needs the stored "reported" flag (or one COC as a
   proxy): COUNT on a disaggregated element counts each COC.
 - **Jobs in order**, in one job queue: thresholds (relative start -365 days), then flags (-92
   days monthly, -183 quarterly), then analytics. On 2.43, one job per predictor (thresholds
   first), because multi-predictor jobs stop after the first predictor that writes values.
+  Each job needs its own schedule (`E7000` otherwise).
 - **Backfill**: a new or converted configuration has no flags for past periods, so past
   quarters and years are blank or partial. Run the threshold predictors, then the flag
   predictors, one year at a time, off-hours, then analytics. Check the number of predictions
   each run reports and the job progress for `ERROR`.
+- Not supported: data elements with aggregation levels, and a breakdown of the indicators by
+  the source element's categories (the flags are stored in the default COC).
 - In a quarter or year the metrics are pooled shares of facility-months, not averages of
   monthly percentages. Stored flags outside the job windows go stale when data are edited
   late.

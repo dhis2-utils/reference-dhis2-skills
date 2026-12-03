@@ -116,6 +116,8 @@ For these seven months together: outliers 1 of 7 values (14 %), outlier values 4
 ## 5. Completeness options
 
 Four options for what "reported" means. The denominator is always `R{DS.EXPECTED_REPORTS}`.
+The indicator wraps the numerator in `firstNonNull(..., 0)`, for example
+`firstNonNull(#{DE}.aggregationType(COUNT), 0)`.
 
 | Option | Numerator | `X` for outliers and consistency |
 |---|---|---|
@@ -127,7 +129,9 @@ Four options for what "reported" means. The denominator is always `R{DS.EXPECTED
 - **COUNT counts stored values (rows)**, so it counts facility-periods in any period. Use it
   only where there is at most one value per facility and period. Plain COUNT on a
   disaggregated element counts each COC: wrong for "any disaggregation", which therefore
-  needs the stored `REPORTED` flag.
+  needs the stored `REPORTED` flag. COUNT also counts values of an undisaggregated element in
+  other COCs (left from an earlier category combination) and values stored above the
+  facility level: completeness can then exceed 100 %. `REPORTED` counts each facility once.
 - **Why "proxy" is its own option.** Completeness counts one disaggregation that shows the
   form was really filled in (for example a mandatory cell), while outliers and consistency
   use the total. Its outliers (%) denominator is `#{REPORTED}` (the total was reported), not
@@ -135,9 +139,11 @@ Four options for what "reported" means. The denominator is always `R{DS.EXPECTED
   were filled.
 - **A data element in two data sets**: the numerator counts every value, the denominator only
   the chosen data set's expected reports. Completeness can exceed 100 % (866 % seen on real
-  data). Check `dataSetElements` first.
-- **Nothing reported** in a period: the numerator has no rows, so the indicator is blank, not
-  0 %.
+  data). Check `dataSetElements` first. The same happens with values at org units the data
+  set is not assigned to (61,200 % seen on Sierra Leone "HIV: currently on care").
+- **Nothing reported** in a period: without `firstNonNull` the numerator has no rows and the
+  indicator is blank, so pivot tables and maps hide exactly the facilities that did not
+  report. With it, they show 0 %. Blank stays where no reports were expected.
 
 By hand, outside these options:
 
@@ -267,7 +273,8 @@ first.
   Not on 2.41.11 or 2.42.7.1. Probable cause: the session clear in the 2.43 data value write
   path (DHIS2-19679). Workaround: one PREDICTOR job per predictor in the queue (all threshold
   predictors before the flag predictors), or a script that runs each predictor
-  (`POST /api/predictors/<id>/run`). Check job progress
+  (`POST /api/predictors/<id>/run`). Give each job its own schedule: 2.43 refuses a second
+  PREDICTOR job with the same cron expression (`E7000`). Check job progress
   (`GET /api/jobConfigurations/<id>/progress`) for `ERROR` items.
 - The quarterly window must cover the last complete quarter. Lengthen the flags window where
   data arrive later.
@@ -304,6 +311,19 @@ not run many years at once on production.
   about 730,000 values).
 - **Query time**: every indicator query took 2.3 s or less in the same test, including
   facilities × 12 months.
+- **No breakdown by the source element's categories.** The flags are stored in the default
+  COC. By category option, most indicators return nothing and excluding outliers (%) shows
+  100 %. Configure the disaggregation on its own instead.
+- **Aggregation levels are not supported.** The predictors add up all values below the
+  configured level; analytics shows each level from its own stored values. The indicators
+  then mix two aggregations, and are blank above the configured level. The tool warns.
+- **Moved or closed facilities.** Predictors write and delete only at the configured level.
+  A facility moved to another level keeps its stored flags, which keep counting above it.
+  Delete them, or run the predictors before the move. After moving org units, run analytics
+  for all years once: a run for the last years keeps the old hierarchy in older years.
+- **Rounding.** Thresholds are whole numbers (a threshold below 0.5 is not stored). Predictor
+  outputs keep 4 significant digits (whole numbers from 1,000 up), so for decimal data
+  outlier values and excluding outliers (%) are approximate.
 
 ## 12. Older configurations
 
@@ -377,7 +397,13 @@ numerators without `firstNonNull` gave blank instead of 0 %.
 Doris analytics backend: values verified on 2.42.7.1 and 2.43.2.1 (no HTTP errors;
 `firstNonNull` works). Per-option values on Doris were checked only on 2.43.2.1.
 
-Not supported: weekly data sets.
+Final verification, December 2026 (tool 1.2.0): Sierra Leone and Lao HMIS demo databases on
+2.41.11, 2.42.7.1 and 2.43.2.1, five data elements each (default and disaggregated, a COC
+override, an attribute combination, all completeness options), with real data and added
+quirks. 72.1 million comparisons with an independent calculation, 0 mismatches. Not tested
+there: Doris, breakdown by the source element's COCs, the update of older configurations.
+
+Not supported: weekly data sets, aggregation levels.
 
 ## 14. Verifying a configuration
 
