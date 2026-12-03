@@ -319,11 +319,7 @@ not run many years at once on production.
   then mix two aggregations, and are blank above the configured level. The tool warns.
 - **Moved or closed facilities.** Predictors write and delete only at the configured level.
   A facility moved to another level keeps its stored flags, which keep counting above it.
-  Delete them, or run the predictors before the move. After moving org units, run analytics
-  for all years once: a run for the last years keeps the old hierarchy in older years.
-- **Rounding.** Thresholds are whole numbers (a threshold below 0.5 is not stored). Predictor
-  outputs keep 4 significant digits (whole numbers from 1,000 up), so for decimal data
-  outlier values and excluding outliers (%) are approximate.
+  Delete them, or run the predictors before the move.
 
 ## 12. Older configurations
 
