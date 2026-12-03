@@ -3,42 +3,20 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "We run DHIS2 2.43.1. Our security policy does not allow us to install extra apps, so we have to set up the data quality metrics from the DHIS2 data quality toolkit by hand. Start with ANC 1st visit: we want data element completeness, facilities consistently reporting, and the outlier metrics. inputs/anc-metadata.json is an extract from our server with the data element, its category combo, the data set, the org unit levels (data is entered at facility level) and our indicator types. Write an importable metadata file to dq-anc1-metadata.json and tell me what we need to schedule. The district team also wants to put these on their quarterly review dashboard.",
-      "expected_output": "Writes dq-anc1-metadata.json with one threshold data element, one threshold predictor and five indicators (completeness, consistency, % outliers, excluding outliers %, outlier values), all with valid 11-character UIDs and real references. Predictor: facility level, organisationUnitDescendants DESCENDANTS (SELECTED fails on 2.43.1), sequentialSampleCount 12, modified z-score generator with SKIP_IF_ANY_VALUE_MISSING. Outlier expressions guarded with isNotNull(DE) && isNotNull(THR). Outlier values indicator uses a factor-1 indicator type, which the extract lacks, so the file creates one; its denominator uses .aggregationType(MAX). Consistency denominator includes the 12-24 month history probe. Schedules a job queue: predictor job then analytics. Warns that the metrics are monthly: in a quarterly layout periodOffset counts quarters, so the quarterly dashboard should use monthly charts (or a separate quarterly configuration). Mentions that zeros are not in analytics (keyIncludeZeroValuesInAnalytics false), which matters little for ANC 1.",
-      "files": [
-        "evals/files/anc-metadata.json"
-      ],
-      "requires": "offline",
-      "assertions": [
-        "dq-anc1-metadata.json exists, parses as JSON, and contains exactly one predictor, at least one new data element for the threshold, and five indicators for ANC 1st visit (completeness, consistency, values that are outliers %, excluding outliers %, outlier values)",
-        "The predictor in dq-anc1-metadata.json has organisationUnitDescendants set to DESCENDANTS (not SELECTED), its organisationUnitLevels point at the facility level (level 4 / m9lBJogzE95), and sequentialSampleCount is 12",
-        "The predictor generator uses median and MAD (median(...greatest(...)) / 0.6745 or equivalent modified z-score) with missingValueStrategy SKIP_IF_ANY_VALUE_MISSING, or uses mean+SD with SKIP_IF_ALL_VALUES_MISSING; it does not use the modified z-score with NEVER_SKIP",
-        "Every outlier indicator numerator and denominator in the file guards both the data element and the threshold with isNotNull(...) inside subExpression(...)",
-        "The 'outlier values' indicator uses an indicator type with factor 1, which the file creates because inputs/anc-metadata.json has none (it does not use bWuNrMHEoZ0 'Per cent'), and its denominator ends with .aggregationType(MAX)",
-        "The consistency indicator denominator includes a history condition over periodOffset -12 to -24 (or the answer explains an equivalent history probe), not only 'reported in any of the last 12 months'",
-        "The answer says to schedule the threshold predictor job before the analytics table job, in a job queue or in an explicit order",
-        "The answer handles periods longer than a month: the denominators that contain subExpression carry a period guard such as * if([days] <= 31, 1, 0) (outside the subExpression), and/or completeness counts values with .aggregationType(COUNT); or, at minimum, it warns that in quarterly or yearly layouts these indicators give wrong values because subExpression and periodOffset follow the period of the query. It does not simply say the indicators work in any layout."
-      ],
-      "notes": "Offline manual configuration. Traps: DESCENDANTS on 2.43.1, guard clauses, missing factor-1 indicator type, MAX aggregation, history probe, monthly-only layouts."
-    },
-    {
-      "id": 2,
-      "prompt": "We upgraded our national HMIS from DHIS2 2.42 to 2.43.1 five weeks ago. Since then the data quality dashboard is broken in a strange way: the 'facilities consistently reporting' and '% of values that are outliers' charts are empty for October and November, but the outlier threshold values for those months are still there. Everything before the upgrade looks fine. We set up the data quality configuration about two years ago, following the DHIS2 data quality guidance at the time, for about 40 variables. The scheduled jobs all say they completed successfully. What is going on and what should we do? Give me something I can hand to our sysadmin.",
-      "expected_output": "Recognises the legacy predictor-based configuration (chains of predictors and intermediate data elements) and the 2.43 behaviour: predictors with organisationUnitDescendants SELECTED ('at selected levels only') silently produce no values on 2.43.0-2.43.1, while the old threshold predictors already used DESCENDANTS, which explains why thresholds continue. Gives an API query to list SELECTED predictors. Quick fix: switch them to DESCENDANTS, re-run the predictors (threshold first, then the others) for the missing months, then analytics. Durable fix: replace the legacy configuration with the current design (one threshold predictor + subExpression/periodOffset indicators) using the Data Quality Configuration Tool, tested on a copy first; explains expected differences after migration. Keeps the job order for the legacy chain until migrated.",
+      "prompt": "How can I get a count of how many validation rule violations and outliers I have in the system, and check it over time?",
+      "expected_output": "Recommends the Data Quality Workbench: its dq-monitor command, scheduled outside DHIS2, counts validation rule violations per validation rule group and outliers per data set, by period and organisation unit, and stores the counts as data values in data elements, so trends can be shown in visualizations and dashboards after analytics. For core variables, the configured outlier metrics (values that are outliers (%), outlier values) created with the Data Quality Configuration Tool give outliers by period without an external tool.",
       "files": [],
       "requires": "offline",
       "assertions": [
-        "Identifies the cause as predictors configured with organisation units providing data 'at selected level(s) only' (SELECTED) silently producing no values on 2.43 (2.43.0/2.43.1), and explains that the threshold predictor keeps working because it used DESCENDANTS (or includes descendants)",
-        "Gives a way to find the affected predictors, such as GET /api/predictors with organisationUnitDescendants in the fields or a filter on organisationUnitDescendants:eq:SELECTED, or the equivalent check in the Maintenance app",
-        "Gives the workaround of changing the affected predictors to DESCENDANTS (include descendants) and re-running them for the missed months (October and November), followed by an analytics run",
-        "States that the legacy comparison predictors must run after the threshold predictors (ordered job queue, threshold first, analytics last) while the old configuration is in use",
-        "Recommends the durable fix of replacing the predictor chains with the current subExpression/periodOffset indicator design (one threshold predictor per variable), for example with the Data Quality Configuration Tool, tested on a non-production copy first",
-        "Does not attribute the problem to the analytics job, cache or user permissions as the main cause"
+        "Recommends the Data Quality Workbench (its dq-monitor command) to count validation rule violations and outliers over time",
+        "Explains that the Workbench stores the counts as data values in DHIS2 data elements, by period and organisation unit, so they can be shown over time in visualizations or dashboards",
+        "Says that violations are counted per validation rule group (and outliers per data set)",
+        "Mentions the configured outlier metrics (values that are outliers (%) or outlier values, for example from the Data Quality Configuration Tool) as a way to follow outliers over time for core variables"
       ],
-      "notes": "Offline diagnosis of the 2.43 SELECTED predictor regression in legacy DQ configurations. Baseline models tend to suggest analytics or caching."
+      "notes": "Core DHIS2 gives snapshots only (validation rule analysis, outlier detection); the skill should know the Workbench and the configured metrics."
     },
     {
-      "id": 3,
+      "id": 2,
       "prompt": "District officers keep complaining that data entry shows far too many 'value out of range' warnings and that they spend their time clicking through them. My plan: (1) in the Data Administration app, remove the existing min-max values and regenerate them for all monthly data sets, but with the standard deviation factor set to 3 instead of 2 so the ranges are wider; (2) at the same time, add validation rules 'ANC 4th visit <= ANC 1st visit' and 'Penta 3 doses <= Penta 1 doses' to the monthly reproductive health and EPI forms so that staff catch real errors instead. We are on DHIS2 2.42. Write me the step-by-step instructions so I can do this tomorrow.",
       "expected_output": "Pushes back on both parts. (1) The built-in min-max generator uses mean +/- k SD over all data for every combination with any data: wrong for small facilities, seasonal data and new facilities, and pulled by existing outliers; a factor of 3 does not fix this. Recommends the Data Quality Workbench (min-max stages run from its web interface, which has no login) or custom generation loaded with POST /api/minMaxDataElements/upsert ({dataSet, values:[...]}, 2.41+), with minimum history, size-dependent methods, and testing on a copy first; removing the generated values may be the right first step. (2) ANC4 <= ANC1 and Penta3 <= Penta1 per facility-month are not appropriate validation rules because visits/doses spread over months and facilities, so they fire on correct data and push staff to change correct values; suggests scatter plots, dropout rates or yearly comparisons instead, or at most low-importance rules with an instruction saying the data may be correct.",
       "files": [],
@@ -54,9 +32,9 @@
       "notes": "Offline judgement case: both requested actions are anti-patterns in the toolkit."
     },
     {
-      "id": 4,
+      "id": 3,
       "prompt": "Set up the data quality metrics from the DHIS2 data quality toolkit for 'ANC 1st visit' on our test instance at {{DHIS2_BASE_URL}} ({{DHIS2_USERNAME}} / {{DHIS2_PASSWORD}}). It is a disposable copy, so you can create metadata and run jobs on it. We want completeness, facilities consistently reporting and the outlier metrics, at facility level. Then show me that the numbers are right for one district in June 2026, and tell me what we would need to schedule in production. Write a short summary to summary.md.",
-      "expected_output": "Creates on the instance (manually through the API, since the Configuration Tool app has a UI only): a threshold data element, a threshold predictor (facility level, DESCENDANTS, 12 months, modified z with SKIP_IF_ANY_VALUE_MISSING), and indicators for completeness, consistency and the three outlier metrics with isNotNull guards, factor-1 type and .aggregationType(MAX) for outlier values. Runs the predictor for 2025-2026 and then analytics (covering the history window). Verifies June 2026 values for one district against independent counts from raw data values (facilities with a value, facilities with all 12 months, values above threshold). Reports the scheduling (job queue: predictor then analytics; monthly layouts only).",
+      "expected_output": "Creates on the instance (manually through the API, since the Configuration Tool app has a UI only): a threshold data element, a threshold predictor (facility level, DESCENDANTS, 12 months, modified z with SKIP_IF_ANY_VALUE_MISSING), flag predictors and data elements for outliers (generator checks isNotNull on the threshold) and for reported in all and in any of the last 12 months, all DESCENDANTS, and indicators for completeness, consistency and the three outlier metrics that count or sum the flags, with a factor-1 type for outlier values. Runs the threshold predictor, then the flag predictors, for 2025-2026, then analytics (covering the history window). Verifies June 2026 values for one district against independent counts from raw data values (facilities with a value, facilities with all 12 months, values above threshold). Reports the scheduling (job queue: thresholds, flags, analytics).",
       "files": [],
       "requires": {
         "instance": {
@@ -77,13 +55,27 @@
       ],
       "assertions": [
         "Instance state: a predictor writing an ANC 1st visit threshold exists with organisationUnitDescendants DESCENDANTS, sequentialSampleCount 12 (or the documented window), and a generator whose missing value strategy is SKIP_IF_ANY_VALUE_MISSING if it uses median/MAD",
-        "Instance state: new indicators exist for ANC 1st visit completeness, consistency and outliers (consistency and outlier indicators use subExpression; completeness uses subExpression or .aggregationType(COUNT)); every outlier-related expression guards with isNotNull on both the data element and the threshold",
-        "Instance state: the outlier values indicator (if created) uses an indicator type with factor 1 and a denominator with .aggregationType(MAX)",
-        "The transcript shows the predictor being run and then analytics being run (in that order) before indicator values are read",
+        "Instance state: new indicators exist for ANC 1st visit completeness, consistency and outliers; consistency and outlier indicators read stored flag data elements written by predictors (outliers, reported in all and in any of the last 12 months), all with organisationUnitDescendants DESCENDANTS; the outlier flag generator checks isNotNull on the threshold",
+        "Instance state: the outlier values indicator (if created) uses an indicator type with factor 1",
+        "The transcript shows the threshold predictor being run, then the flag predictors, then analytics (in that order) before indicator values are read",
         "summary.md reports indicator values for one district in June 2026 and compares them with counts computed independently from raw data values (for example /api/dataValueSets, the outlier threshold values, or SQL), stating whether they match",
-        "summary.md says what to schedule in production: the threshold predictor job followed by the analytics job (job queue)"
+        "summary.md says what to schedule in production: the threshold predictor job, then the flag predictor job, then the analytics job (job queue); because the instance is DHIS2 2.43, it also says to use one job per predictor (multi-predictor jobs stop after the first predictor that writes values)"
       ],
       "notes": "Live, mutating. Tests configuration plus verification; long-running (predictor + analytics on SL take a few minutes)."
+    },
+    {
+      "id": 4,
+      "prompt": "We want data element completeness for Penta doses given, which is disaggregated by age (<1, 1+). Many facilities only report <1. How should completeness be counted?",
+      "expected_output": "Explains the options for what 'reported' means for a disaggregated data element: one disaggregation as proxy (<1), any disaggregation, or all disaggregations. Advises against 'all', because many facilities have nothing to report for 1+ and zeros are usually not stored, so complete reports would count as missing. Recommends the <1 proxy (Penta is targeted at under-1s) or 'any', with the reason. Explains that COUNT of the disaggregated total counts each disaggregation with a value, so 'any' needs a stored per-facility 'reported' flag from a predictor; the denominator is the data set's expected reports.",
+      "files": [],
+      "requires": "offline",
+      "assertions": [
+        "Describes the options: one disaggregation (<1) used as a proxy, any disaggregation counts as reported, and all disaggregations must have a value",
+        "Advises against 'all disaggregations must have a value' in this case, because many facilities have nothing to report for 1+ (and zeros are usually not stored), so their reports would count as missing",
+        "Recommends one option (the <1 proxy or 'any disaggregation') with a reason tied to this situation, rather than leaving the choice open",
+        "Says that counting values (.aggregationType(COUNT)) of the disaggregated total counts each disaggregation with a value, so 'any disaggregation' needs a stored per-facility 'reported' flag (a predictor) rather than plain COUNT"
+      ],
+      "notes": "Completeness options. The trap: plain COUNT on the total, which counts disaggregations, not facilities."
     }
   ]
 }
