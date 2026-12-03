@@ -120,6 +120,27 @@ Not rerun since: on 2026-11-30 the skill was rewritten for stored per-facility f
 the assertions of cases 1, 2 and 4 were changed to match. The table above describes the earlier text and
 the earlier assertions. It does not show how the current skill scores.
 
+Update 2026-12-03: the cases were reframed as realistic questions and rerun on the stored-flag skill
+text (tool 1.2.0), Opus 5.5 as grader, live case on Sierra Leone 2.43.2.1 reset before each run. One run
+per model and condition; every with-skill run loaded the skill.
+
+| Case | Opus with / without | Sonnet with / without |
+|---|---|---|
+| (dropped) "what DQ checks can I set up for the MCH forms?" (offline) | 6/6 / 4/6 | 6/6 / 4/6 |
+| #1 count violations and outliers over time (offline) | 4/4 / 0/4 | 4/4 / 0/4 |
+| #2 min-max generator and ANC 4 ≤ ANC 1 rules (offline) | 6/6 / 3/6 | 6/6 / 0/6 |
+| #3 configure and verify the metrics (live, mutating) | 6/6 / 3/6 | 6/6 / 3/6 |
+| #4 completeness of a disaggregated data element (offline) | 3/4 / 2/4 | 4/4 / 2/4 |
+
+- The open MCH question discriminated least (both models know the general framework) and was dropped.
+  The former "DQ charts empty after the 2.43 upgrade" case was replaced by #1.
+- Without the skill, both models built `subExpression()`/`periodOffset()` indicators with no flag
+  predictors in #3, did not know the Data Quality Workbench in #1, and followed the min-max and
+  validation rule plan in #2.
+- Opus with the skill missed "all disaggregations must have a value" as an option in #4; the skill now
+  names it and why it is seldom right.
+- The Sonnet baseline of #3 first read `~/.claude/skills` (flagged by the harness) and was retried.
+
 Update 2026-11-29: the eval set is trimmed to 4 cases (the former #4 tracker rules and #5 read-only
 report were the weakest discriminators and are removed; the former #6 is now #4). All four were rerun
 on the final skill text (tool 1.1.0: minimum history, period guard, COUNT completeness, Doris,

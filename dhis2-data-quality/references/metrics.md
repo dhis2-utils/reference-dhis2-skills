@@ -145,6 +145,11 @@ The indicator wraps the numerator in `firstNonNull(..., 0)`, for example
   indicator is blank, so pivot tables and maps hide exactly the facilities that did not
   report. With it, they show 0 %. Blank stays where no reports were expected.
 
+The tool does not offer *all disaggregations must have a value*. It is seldom right: zeros are
+usually not stored, so one empty disaggregation (for example no doses for 1+ in a month) makes a
+complete report count as missing. If it is needed, build a predictor like `REPORTED` with
+`isNotNull` on every COC, and use its output as the numerator.
+
 By hand, outside these options:
 
 - *Count each COC with a value*: `#{DE}.aggregationType(COUNT)` over

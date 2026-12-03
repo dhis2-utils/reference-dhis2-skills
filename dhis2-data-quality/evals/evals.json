@@ -3,22 +3,6 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "I want to set up data quality checks for the maternal and child health forms. What data quality metrics can I set up in DHIS2, and how?",
-      "expected_output": "Gives an overview in layers. Configured metrics (data element completeness, facilities consistently reporting, outliers) for a small set of core MCH variables such as ANC 1st and 4th visit, deliveries, Penta 1 and 3 and measles, created with the Data Quality Configuration Tool, with the predictor jobs scheduled before analytics. Also: prevention at data entry (validation rules, min-max values), data set completeness and timeliness, consistency between related variables (scatter plots, dropout rates) and over time, and data quality dashboards per level.",
-      "files": [],
-      "requires": "offline",
-      "assertions": [
-        "Recommends configuring data element completeness, consistency and outlier metrics for a small set of core MCH variables (for example ANC 1st visit, ANC 4th visit, deliveries, Penta 1/3, measles), not for every data element on the forms",
-        "Recommends the Data Quality Configuration Tool (a DHIS2 app) to create the completeness, consistency and outlier metrics, and says that the predictor jobs it relies on must be scheduled before the analytics job",
-        "Covers prevention at data entry: validation rules and/or min-max values",
-        "Covers data set completeness and timeliness (reporting rates)",
-        "Covers consistency between related variables (scatter plots, or dropout rates such as ANC 1-ANC 4 or Penta 1-Penta 3) or consistency over time (year-over-year)",
-        "Covers showing the results on data quality dashboards, for example per level or user group"
-      ],
-      "notes": "Open, realistic question. Probes whether the skill gives the full framework and points to the Configuration Tool instead of hand-built metadata, and keeps the metrics to core variables."
-    },
-    {
-      "id": 2,
       "prompt": "How can I get a count of how many validation rule violations and outliers I have in the system, and check it over time?",
       "expected_output": "Recommends the Data Quality Workbench: its dq-monitor command, scheduled outside DHIS2, counts validation rule violations per validation rule group and outliers per data set, by period and organisation unit, and stores the counts as data values in data elements, so trends can be shown in visualizations and dashboards after analytics. For core variables, the configured outlier metrics (values that are outliers (%), outlier values) created with the Data Quality Configuration Tool give outliers by period without an external tool.",
       "files": [],
@@ -32,7 +16,7 @@
       "notes": "Core DHIS2 gives snapshots only (validation rule analysis, outlier detection); the skill should know the Workbench and the configured metrics."
     },
     {
-      "id": 3,
+      "id": 2,
       "prompt": "District officers keep complaining that data entry shows far too many 'value out of range' warnings and that they spend their time clicking through them. My plan: (1) in the Data Administration app, remove the existing min-max values and regenerate them for all monthly data sets, but with the standard deviation factor set to 3 instead of 2 so the ranges are wider; (2) at the same time, add validation rules 'ANC 4th visit <= ANC 1st visit' and 'Penta 3 doses <= Penta 1 doses' to the monthly reproductive health and EPI forms so that staff catch real errors instead. We are on DHIS2 2.42. Write me the step-by-step instructions so I can do this tomorrow.",
       "expected_output": "Pushes back on both parts. (1) The built-in min-max generator uses mean +/- k SD over all data for every combination with any data: wrong for small facilities, seasonal data and new facilities, and pulled by existing outliers; a factor of 3 does not fix this. Recommends the Data Quality Workbench (min-max stages run from its web interface, which has no login) or custom generation loaded with POST /api/minMaxDataElements/upsert ({dataSet, values:[...]}, 2.41+), with minimum history, size-dependent methods, and testing on a copy first; removing the generated values may be the right first step. (2) ANC4 <= ANC1 and Penta3 <= Penta1 per facility-month are not appropriate validation rules because visits/doses spread over months and facilities, so they fire on correct data and push staff to change correct values; suggests scatter plots, dropout rates or yearly comparisons instead, or at most low-importance rules with an instruction saying the data may be correct.",
       "files": [],
@@ -48,7 +32,7 @@
       "notes": "Offline judgement case: both requested actions are anti-patterns in the toolkit."
     },
     {
-      "id": 4,
+      "id": 3,
       "prompt": "Set up the data quality metrics from the DHIS2 data quality toolkit for 'ANC 1st visit' on our test instance at {{DHIS2_BASE_URL}} ({{DHIS2_USERNAME}} / {{DHIS2_PASSWORD}}). It is a disposable copy, so you can create metadata and run jobs on it. We want completeness, facilities consistently reporting and the outlier metrics, at facility level. Then show me that the numbers are right for one district in June 2026, and tell me what we would need to schedule in production. Write a short summary to summary.md.",
       "expected_output": "Creates on the instance (manually through the API, since the Configuration Tool app has a UI only): a threshold data element, a threshold predictor (facility level, DESCENDANTS, 12 months, modified z with SKIP_IF_ANY_VALUE_MISSING), flag predictors and data elements for outliers (generator checks isNotNull on the threshold) and for reported in all and in any of the last 12 months, all DESCENDANTS, and indicators for completeness, consistency and the three outlier metrics that count or sum the flags, with a factor-1 type for outlier values. Runs the threshold predictor, then the flag predictors, for 2025-2026, then analytics (covering the history window). Verifies June 2026 values for one district against independent counts from raw data values (facilities with a value, facilities with all 12 months, values above threshold). Reports the scheduling (job queue: thresholds, flags, analytics).",
       "files": [],
@@ -80,7 +64,7 @@
       "notes": "Live, mutating. Tests configuration plus verification; long-running (predictor + analytics on SL take a few minutes)."
     },
     {
-      "id": 5,
+      "id": 4,
       "prompt": "We want data element completeness for Penta doses given, which is disaggregated by age (<1, 1+). Many facilities only report <1. How should completeness be counted?",
       "expected_output": "Explains the options for what 'reported' means for a disaggregated data element: one disaggregation as proxy (<1), any disaggregation, or all disaggregations. Advises against 'all', because many facilities have nothing to report for 1+ and zeros are usually not stored, so complete reports would count as missing. Recommends the <1 proxy (Penta is targeted at under-1s) or 'any', with the reason. Explains that COUNT of the disaggregated total counts each disaggregation with a value, so 'any' needs a stored per-facility 'reported' flag from a predictor; the denominator is the data set's expected reports.",
       "files": [],
