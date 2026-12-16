@@ -86,8 +86,9 @@ The toolkit links a DQ SOP template (Google Doc) as a starting point.
 Scheduler app:
 - **Job queue** at night: threshold predictor job → flag predictor job (configured DQ
   metrics) → analytics table job → (optional) monitoring job for validation notifications. A
-  queue starts each job when the previous one finishes. Relative start windows and backfill of
-  past periods: `metrics.md` section 10.
+  queue starts each job when the previous one finishes without failing; a failed job stops
+  the rest. Each Predictor job needs its own schedule (`E7000`). Relative start windows, the
+  job user and backfill of past periods: `metrics.md` section 10.
 - The analytics job has an **outlier step** that builds the data for outlier tables. On large
   databases it can take about as long as the aggregate tables. If the nightly job would run
   into working hours, set *Skip outliers* in the nightly job and run a separate analytics job
@@ -96,10 +97,10 @@ Scheduler app:
   output is data values, so time it to finish before the analytics job.
 - Older predictor chains need their predictor jobs in order (threshold first) in the same
   queue.
-- **Predictor jobs on 2.43 (2.43.0-2.43.2.1)**: a job or group run with several predictors
-  stops after the first predictor that writes values. The others fail with `could not
-  initialize proxy ... no Session`, and the job still ends `COMPLETED` (not on 2.41 or 2.42;
-  probable cause DHIS2-19679). Use one PREDICTOR job per predictor in a queue, or a script
+- **Predictor jobs on 2.43 (2.43.0 to at least 2.43.3)**: a job or group run with several
+  predictors stops after the first predictor that writes values. The others fail with `could
+  not initialize proxy ... no Session`, and the job still ends `COMPLETED` (not on 2.41 or
+  2.42; DHIS2-22657). Use one PREDICTOR job per predictor in a queue, or a script
   that runs each predictor, and check job progress
   (`GET /api/jobConfigurations/<id>/progress`) for `ERROR` items. This applies to every
   predictor job, not only the DQ metrics.

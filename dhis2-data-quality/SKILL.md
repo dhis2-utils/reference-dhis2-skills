@@ -46,10 +46,10 @@ Get these facts first. Several answers change with them.
 
 - **DHIS2 version** (`GET /api/system/info` → `version`). The Data Quality Configuration Tool,
   outlier tables and the min-max bulk endpoints need 2.41+. Two 2.43 predictor
-  regressions, both silent: predictors set to `SELECTED` produce nothing (DHIS2-21966, fixed on
-  the 2.43 branch, still in 2.43.2.1), and a group run or predictor job with several
-  predictors stops after the first one that writes values (`no Session` in the job progress,
-  job still `COMPLETED`; 2.43.0-2.43.2.1). On 2.43, run one predictor per job, in a queue.
+  regressions, both silent: predictors set to `SELECTED` produce nothing (DHIS2-21966, fixed in
+  2.43.3), and a group run or predictor job with several predictors stops after the first one
+  that writes values (`no Session` in the job progress, job still `COMPLETED`; DHIS2-22657,
+  2.43.0 to at least 2.43.3, not v41 or v42). On 2.43, run one predictor per job, in a queue.
 - **Is the instance disposable?** Treat it as production unless you created it or the user
   says so. On production, assessment is fine (read-only) and configuration is a proposal plus
   an import file, not a write.
@@ -154,7 +154,7 @@ to get wrong:
   reads as 0, so without the check every value in a facility's first months is stored as an
   outlier.
 - Every predictor uses **`organisationUnitDescendants: DESCENDANTS`** at the data collection
-  level. `SELECTED` writes nothing on 2.43 (DHIS2-21966, still in 2.43.2.1).
+  level. `SELECTED` writes nothing on 2.43.0-2.43.2.1 (DHIS2-21966, fixed in 2.43.3).
 - Threshold: modified z-score with `SKIP_IF_ANY_VALUE_MISSING`, 12 months (8 quarters),
   wrapped in `if(count(#{X}) >= 6, ..., 0)` (4 for quarterly) so that no threshold comes from a
   few months.
@@ -164,15 +164,18 @@ to get wrong:
 - Completeness of a disaggregated total needs the stored "reported" flag (or one COC as a
   proxy): COUNT on a disaggregated element counts each COC.
 - **Jobs in order**, in one job queue: thresholds (relative start -365 days), then flags (-92
-  days monthly, -183 quarterly), then analytics. On 2.43, one job per predictor (thresholds
-  first), because multi-predictor jobs stop after the first predictor that writes values.
-  Each job needs its own schedule (`E7000` otherwise).
+  days; -183 if any configured data set is quarterly, as all flags share one group), then
+  analytics. On 2.43, one job per predictor (thresholds first), because multi-predictor jobs
+  stop after the first predictor that writes values (DHIS2-22657). Each Predictor job needs
+  its own schedule on every version (`E7000` otherwise). A failed job stops the queue. The job
+  user must be assigned at the top of the hierarchy: predictors write only in its subtree.
 - **Backfill**: a new or converted configuration has no flags for past periods, so past
-  quarters and years are blank or partial. Run the threshold predictors, then the flag
-  predictors, one year at a time, off-hours, then analytics. Check the number of predictions
-  each run reports and the job progress for `ERROR`.
-- Not supported: data elements with aggregation levels, and a breakdown of the indicators by
-  the source element's categories (the flags are stored in the default COC).
+  quarters and years are blank or partial, and "any disaggregation" completeness shows 0 %.
+  Run the threshold predictors, then the flag predictors, one year at a time, off-hours, then
+  analytics. Check the number of predictions each run reports and the job progress for `ERROR`.
+- Not supported: data elements with aggregation levels, weekly analysis periods (all blank),
+  and a breakdown by the source element's categories (the flags are stored in the default
+  COC; with completeness or reporting rates in the query, 2.43.3 refuses it with `E7154`).
 - In a quarter or year the metrics are pooled shares of facility-months, not averages of
   monthly percentages. Stored flags outside the job windows go stale when data are edited
   late.
@@ -192,9 +195,9 @@ to get wrong:
 features:
 
 - **Predictor chains** (up to 8 predictors and 8 intermediate data elements per variable),
-  often with `SELECTED` predictors and outlier generators without `isNotNull(#{THR})`. On 2.43
-  the `SELECTED` predictors stop: consistency and outlier values disappear for new periods
-  while thresholds continue. Find them with
+  often with `SELECTED` predictors and outlier generators without `isNotNull(#{THR})`. On
+  2.43.0-2.43.2.1 the `SELECTED` predictors stop: consistency and outlier values disappear for
+  new periods while thresholds continue. Find them with
   `GET /api/predictors?filter=organisationUnitDescendants:eq:SELECTED&fields=id,name,predictorGroups[name]&paging=false`.
   Fix by adopting them by hand, which keeps the stored history: set `DESCENDANTS`, add
   the threshold check, point the indicators at them with the current expressions, re-run
