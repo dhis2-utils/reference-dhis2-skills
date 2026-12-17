@@ -159,7 +159,7 @@ to get wrong:
   wrapped in `if(count(#{X}) >= 6, ..., 0)` (4 for quarterly) so that no threshold comes from a
   few months. The threshold data element is an integer type, so thresholds are whole numbers,
   also for decimal data: a threshold below 0.5 is stored as nothing, so no value is assessed
-  for that facility and period.
+  for that facility and period. Stored outlier values keep 4 significant digits.
 - Output data elements set `zeroIsSignificant: false` and stay out of data sets. Numerators
   that must show 0 % (completeness included) are wrapped in `firstNonNull(..., 0)`. *Outlier values* needs an
   indicator type with **factor 1**.

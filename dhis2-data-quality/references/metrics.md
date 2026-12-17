@@ -66,7 +66,8 @@ Output data elements: aggregate, value type `NUMBER` (the threshold uses
 `INTEGER_ZERO_OR_POSITIVE`), aggregation type `SUM`, default category combination,
 `zeroIsSignificant: false` set explicitly. The threshold data element is an integer type, so
 thresholds are whole numbers, also for decimal data: a threshold below 0.5 is stored as
-nothing, so no value is assessed for that facility and period.
+nothing, so no value is assessed for that facility and period. Decimal outputs (the outlier
+values) keep 4 significant digits, so outlier metrics of decimal data are approximate.
 Keep them **out of data sets**. On 2.43.2.1
 predictors write and soft-delete values of data elements that are in no data set. Error E8003
 applies to the data value APIs, not to predictors.
