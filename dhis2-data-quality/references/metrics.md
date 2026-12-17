@@ -349,7 +349,7 @@ not run many years at once on production.
 - **Re-runs remove values.** When a re-run gives 0 or skips, DHIS2 soft-deletes the stored
   value (`deleted = true`), and analytics ignores it. Verified on 2.43.2.1 for monthly and
   quarterly flags, in and outside data sets.
-- **Storage**: 2.5-3.6 stored values per reported facility-month, per variable, including
+- **Storage**: 3 to 4 stored values on average per reported facility-month, per variable, including
   thresholds (measured with 8,783 facilities). The "any" flag continues for N periods after a
   facility's last report. Analytics tables grow accordingly (+48 % in that test after adding
   about 730,000 values).
