@@ -68,9 +68,12 @@ Output data elements: aggregate, value type `NUMBER` (the threshold uses
 thresholds are whole numbers, also for decimal data: a threshold below 0.5 is stored as
 nothing, so no value is assessed for that facility and period. Decimal outputs (the outlier
 values) keep 4 significant digits, so outlier metrics of decimal data are approximate.
-Keep them **out of data sets**. On 2.43.2.1
-predictors write and soft-delete values of data elements that are in no data set. Error E8003
-applies to the data value APIs, not to predictors.
+Predictors write and soft-delete values of data elements that are in no data set (tested on
+2.43.2.1; error E8003 applies to the data value APIs, not to predictors). However, recommend a
+data set of their own for the outputs, one per period type (for example "DQ - flags
+(monthly)"), not used for data entry. Never the source data element's data set: the flags then
+appear in its data entry form. The Data Quality Configuration Tool 1.2.0 does not create this
+data set; users add the outputs by hand.
 
 **The outlier generator needs `isNotNull(#{THR})`.** In a predictor a missing threshold reads
 as 0. A facility has no threshold in its first months (by design, section 6). Without the
