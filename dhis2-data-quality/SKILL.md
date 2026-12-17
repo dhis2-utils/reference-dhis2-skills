@@ -157,22 +157,27 @@ to get wrong:
   level. `SELECTED` writes nothing on 2.43.0-2.43.2.1 (DHIS2-21966, fixed in 2.43.3).
 - Threshold: modified z-score with `SKIP_IF_ANY_VALUE_MISSING`, 12 months (8 quarters),
   wrapped in `if(count(#{X}) >= 6, ..., 0)` (4 for quarterly) so that no threshold comes from a
-  few months.
+  few months. The threshold data element is an integer type, so thresholds are whole numbers,
+  also for decimal data: a threshold below 0.5 is stored as nothing, so no value is assessed
+  for that facility and period.
 - Output data elements set `zeroIsSignificant: false` and stay out of data sets. Numerators
   that must show 0 % (completeness included) are wrapped in `firstNonNull(..., 0)`. *Outlier values* needs an
   indicator type with **factor 1**.
 - Completeness of a disaggregated total needs the stored "reported" flag (or one COC as a
   proxy): COUNT on a disaggregated element counts each COC.
-- **Jobs in order**, in one job queue: thresholds (relative start -365 days), then flags (-92
+- **Jobs in order**, in one job queue: thresholds (relative start -365 days), then flags (-122
   days; -183 if any configured data set is quarterly, as all flags share one group), then
-  analytics. On 2.43, one job per predictor (thresholds first), because multi-predictor jobs
+  analytics. On 16 December, -122 covers September to November; on 1 December, August to
+  November. On 2.43, one job per predictor (thresholds first), because multi-predictor jobs
   stop after the first predictor that writes values (DHIS2-22657). Each Predictor job needs
-  its own schedule on every version (`E7000` otherwise). A failed job stops the queue. The job
-  user must be assigned at the top of the hierarchy: predictors write only in its subtree.
+  its own schedule on every version (`E7000` otherwise). A failed job stops the queue.
+  Scheduled jobs write for all org units.
 - **Backfill**: a new or converted configuration has no flags for past periods, so past
   quarters and years are blank or partial, and "any disaggregation" completeness shows 0 %.
   Run the threshold predictors, then the flag predictors, one year at a time, off-hours, then
-  analytics. Check the number of predictions each run reports and the job progress for `ERROR`.
+  analytics. Predictors you run yourself write only within your data capture org units: use a
+  user assigned at the top of the hierarchy. Check the number of predictions each run reports
+  and the job progress for `ERROR`.
 - Not supported: data elements with aggregation levels, weekly analysis periods (all blank),
   and a breakdown by the source element's categories (the flags are stored in the default
   COC; with completeness or reporting rates in the query, 2.43.3 refuses it with `E7154`).
@@ -180,7 +185,9 @@ to get wrong:
   monthly percentages. Stored flags outside the job windows go stale when data are edited
   late.
 - **Zeros**: the metrics need no zero settings. A 0 that the source element does not store
-  counts as not reported. A country can choose to store and include zeros; see the reference.
+  counts as not reported. Stored zeros count as reported in the flags; `COUNT` counts them only
+  when the element stores zeros and *Include zero data values in analytics tables* is on. A
+  country can choose to store and include zeros; see the reference.
 - **Attribute combinations**: metrics are per attribute option, and per-option views work.
   A new attribute category can need two analytics runs before per-option queries return
   values.

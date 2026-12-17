@@ -64,7 +64,10 @@ Settings for every predictor:
 
 Output data elements: aggregate, value type `NUMBER` (the threshold uses
 `INTEGER_ZERO_OR_POSITIVE`), aggregation type `SUM`, default category combination,
-`zeroIsSignificant: false` set explicitly. Keep them **out of data sets**. On 2.43.2.1
+`zeroIsSignificant: false` set explicitly. The threshold data element is an integer type, so
+thresholds are whole numbers, also for decimal data: a threshold below 0.5 is stored as
+nothing, so no value is assessed for that facility and period.
+Keep them **out of data sets**. On 2.43.2.1
 predictors write and soft-delete values of data elements that are in no data set. Error E8003
 applies to the data value APIs, not to predictors.
 
@@ -243,9 +246,10 @@ require or recommend the analytics zero setting. Every data element the predicto
 By default a reported 0 is not stored: the source data element has *Store zero data values*
 (`zeroIsSignificant`) off. The facility then counts as not reported for completeness and
 consistency, and the value is not assessed for outliers. For most variables this is fine:
-assess elements that almost every facility reports as > 0. Zeros stored earlier (imported, or
-entered before the setting changed) stay in the database: the flags count them as reported,
-and the COUNT expressions do not (unless analytics includes zeros, below).
+assess elements that almost every facility reports as > 0. Stored zeros count as reported
+in the predictor flags. COUNT counts them only when the data element stores zeros (*Store zero
+data values*) and *Include zero data values in analytics tables* is on (below). When a zero
+was stored does not matter.
 
 Where 0 is a normal report (stock-outs, notifiable diseases), a country can choose to store
 and include zeros. That takes two settings:
@@ -277,12 +281,12 @@ first.
 | Job | Predictor group (as the tool names it) | Relative start | When |
 |---|---|---|---|
 | Thresholds | "DQ - Data quality predictors (thresholds)" | -365 days (the last 11-12 complete months) | nightly |
-| Flags | "DQ - Data quality predictors (flags)": outliers, reported in all, reported in any, reported | **-92 days** (the last 2-3 complete months); **-183** (the last complete quarter and more) if any configured data set is quarterly | nightly, after thresholds |
+| Flags | "DQ - Data quality predictors (flags)": outliers, reported in all, reported in any, reported | **-122 days** (the last 3-4 complete months); **-183** (the last complete quarter and more) if any configured data set is quarterly | nightly, after thresholds |
 | Analytics | | | after both |
 
 - A Predictor job runs from today plus the relative start to today, and only for periods that
-  start on or after that date and end on or before today. On 16 December, -92 covers October
-  and November; on 1 December, September to November.
+  start on or after that date and end on or before today. On 16 December, -122 covers
+  September, October and November; on 1 December, August to November.
 - The flags of every period type are in one predictor group, so one flags job serves all
   configurations. If any configured data set is quarterly, give that job -183.
 - Put the jobs in **one job queue** (Scheduler app, New queue), in this order. A queue starts
@@ -293,9 +297,10 @@ first.
   second job of the same type with the same cron expression (`E7000`,
   `JobConfigurationObjectBundleHook`). Give each job its own time when you create it; in a
   queue only the first job keeps its schedule, and DHIS2 clears the others'.
-- **The job user's org units limit the predictors.** Predictors write only in the subtree of
-  the user who runs the job (2.41.11-2.43.3). Assign that user's data capture org units at the
-  top of the hierarchy.
+- **Scheduled jobs write for all org units.** A scheduled Predictor job runs as an internal
+  system user with no org unit limit (2.41.11, 2.42.7.1, 2.43.3). When you run predictors
+  yourself, for example to fill in past periods, they write only within your data capture org
+  units: use a user assigned at the top of the hierarchy.
 - **On 2.43 (2.43.0 to at least 2.43.3), use one predictor per job.** A group run or a
   predictor job with several predictors stops after the first predictor that writes values:
   the others fail with `could not initialize proxy ... no Session`, the API says OK and the job
@@ -321,7 +326,9 @@ Tool does not do this.
 1. Run the threshold predictors, then the flag predictors, **one year at a time, off-hours**,
    as far back as annual figures are needed: `POST /api/predictorGroups/<id>/run?startDate=...&endDate=...`
    on 2.41-2.42, or the Data Administration app (Predictors). On 2.43 run each predictor on
-   its own (`POST /api/predictors/<id>/run?startDate=...&endDate=...`; see above).
+   its own (`POST /api/predictors/<id>/run?startDate=...&endDate=...`; see above). These runs
+   write only within your data capture org units: use a user assigned at the top of the
+   hierarchy.
 2. Check the number of predictions each run reports, and job progress for `ERROR` items.
 3. Run analytics for the same years.
 

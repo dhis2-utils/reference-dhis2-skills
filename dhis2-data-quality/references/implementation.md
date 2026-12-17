@@ -87,8 +87,8 @@ Scheduler app:
 - **Job queue** at night: threshold predictor job → flag predictor job (configured DQ
   metrics) → analytics table job → (optional) monitoring job for validation notifications. A
   queue starts each job when the previous one finishes without failing; a failed job stops
-  the rest. Each Predictor job needs its own schedule (`E7000`). Relative start windows, the
-  job user and backfill of past periods: `metrics.md` section 10.
+  the rest. Each Predictor job needs its own schedule (`E7000`). Relative start windows, which
+  org units the jobs write for and backfill of past periods: `metrics.md` section 10.
 - The analytics job has an **outlier step** that builds the data for outlier tables. On large
   databases it can take about as long as the aggregate tables. If the nightly job would run
   into working hours, set *Skip outliers* in the nightly job and run a separate analytics job
