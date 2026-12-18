@@ -179,6 +179,24 @@ harness), so its 4/6 is an upper bound.
   one validation rule that uses a program indicator fails the whole validation request when
   analytics tables are missing.
 
+
+Update 2026-12-18: full rerun on the skill text after the December retest of tool 1.2.0 (scheduling
+rules on every version, DHIS2-22657, flags window, zeros, rounding, a data set of their own for the
+outputs). Opus 5.5 as grader; one run per model and condition; the live case on a fresh Sierra Leone
+2.43.3 instance for each run. Every with-skill run loaded the skill, and no run was contaminated.
+
+| Case | Opus with / without | Sonnet with / without |
+|---|---|---|
+| #1 count violations and outliers over time (offline) | 4/4 / 0/4 | 4/4 / 0/4 |
+| #2 min-max generator and ANC 4 ≤ ANC 1 rules (offline) | 6/6 / 3/6 | 6/6 / 3/6 |
+| #3 configure and verify the metrics (live, mutating) | 6/6 / 2/6 | 6/6 / 3/6 |
+| #4 completeness of a disaggregated data element (offline) | 4/4 / 3/4 | 4/4 / 3/4 |
+| **Total** | **20/20 / 8/20** | **20/20 / 9/20** |
+
+In #3 neither baseline built indicators that read stored flags, ran the threshold predictor before the
+flag predictors and analytics, or said what to schedule in production (with one job per predictor on
+2.43); the Opus baseline also had no threshold predictor with `DESCENDANTS` and a 12-month window.
+
 ## Findings
 
 **The skills help every model, the most on the weakest.** Without a skill, Sonnet and GLM miss most

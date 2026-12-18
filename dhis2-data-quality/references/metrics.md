@@ -58,16 +58,22 @@ Settings for every predictor:
 
 - Period type: the data set's (`Monthly` or `Quarterly`).
 - Organisation unit level: the data collection level (usually facility).
-- **`organisationUnitDescendants: DESCENDANTS`**. `SELECTED` writes nothing on 2.43
-  (DHIS2-21966; fixed on the 2.43 branch, #26267, expected in the next 2.43 patch; still
-  present in 2.43.2.1).
+- **`organisationUnitDescendants: DESCENDANTS`**. `SELECTED` writes nothing on
+  2.43.0-2.43.2.1 (DHIS2-21966; fixed in 2.43.3 by #26267, not yet on master).
 - Annual sample count 0, sequential skip count 0, output category option combo default.
 
 Output data elements: aggregate, value type `NUMBER` (the threshold uses
 `INTEGER_ZERO_OR_POSITIVE`), aggregation type `SUM`, default category combination,
-`zeroIsSignificant: false` set explicitly. Keep them **out of data sets**. On 2.43.2.1
-predictors write and soft-delete values of data elements that are in no data set. Error E8003
-applies to the data value APIs, not to predictors.
+`zeroIsSignificant: false` set explicitly. The threshold data element is an integer type, so
+thresholds are whole numbers, also for decimal data: a threshold below 0.5 is stored as
+nothing, so no value is assessed for that facility and period. Decimal outputs (the outlier
+values) keep 4 significant digits, so outlier metrics of decimal data are approximate.
+Predictors write and soft-delete values of data elements that are in no data set (tested on
+2.43.2.1; error E8003 applies to the data value APIs, not to predictors). However, recommend a
+data set of their own for the outputs, one per period type (for example "DQ - flags
+(monthly)"), not used for data entry. Never the source data element's data set: the flags then
+appear in its data entry form. The Data Quality Configuration Tool 1.2.0 does not create this
+data set; users add the outputs by hand.
 
 **The outlier generator needs `isNotNull(#{THR})`.** In a predictor a missing threshold reads
 as 0. A facility has no threshold in its first months (by design, section 6). Without the
@@ -138,12 +144,17 @@ The indicator wraps the numerator in `firstNonNull(..., 0)`, for example
   the proxy cell's COUNT. The proxy COUNT would miss facility-periods where only other cells
   were filled.
 - **A data element in two data sets**: the numerator counts every value, the denominator only
-  the chosen data set's expected reports. Completeness can exceed 100 % (866 % seen on real
-  data). Check `dataSetElements` first. The same happens with values at org units the data
-  set is not assigned to (61,200 % seen on Sierra Leone "HIV: currently on care").
+  the chosen data set's expected reports. Completeness can exceed 100 % (866 % seen on the Lao
+  demo database). Check `dataSetElements` first. The same happens with values at org units the
+  data set is not assigned to: in the Sierra Leone demo database, "HIV: currently on care" has
+  data at 612 facilities but its data set is assigned to one, which gives 61,200 %.
 - **Nothing reported** in a period: without `firstNonNull` the numerator has no rows and the
   indicator is blank, so pivot tables and maps hide exactly the facilities that did not
   report. With it, they show 0 %. Blank stays where no reports were expected.
+- **"Any disaggregation" without stored flags shows 0 %.** Its numerator is the stored
+  `REPORTED` flag, so completeness is 0 %, not blank, in every period where the flags were
+  never calculated: before the backfill, after converting an older configuration, and outside
+  the flags job window. The other options count the source data and are not affected.
 
 The tool does not offer *all disaggregations must have a value*. It is seldom right: zeros are
 usually not stored, so one empty disaggregation (for example no doses for 1+ in a month) makes a
@@ -204,7 +215,12 @@ In a quarter, six-month period, year or financial year:
 - Outlier values give the sum of outlier values in the period.
 
 This needs stored flags for every month of the longer period: see backfill (section 10).
-Periods before the first predictor run are blank or partial until then.
+Periods before the first predictor run are blank or partial until then ("any
+disaggregation" completeness: 0 %, section 5).
+
+Shorter periods than the data set's give nothing: in Weekly periods all five indicators are
+blank for monthly and quarterly data, and so are Monthly and BiMonthly periods for quarterly
+data (checked on 2.43.3).
 
 ## 8. Attribute combinations (partners, nationality, ...)
 
@@ -234,7 +250,10 @@ require or recommend the analytics zero setting. Every data element the predicto
 By default a reported 0 is not stored: the source data element has *Store zero data values*
 (`zeroIsSignificant`) off. The facility then counts as not reported for completeness and
 consistency, and the value is not assessed for outliers. For most variables this is fine:
-assess elements that almost every facility reports as > 0.
+assess elements that almost every facility reports as > 0. Stored zeros count as reported
+in the predictor flags. COUNT counts them only when the data element stores zeros (*Store zero
+data values*) and *Include zero data values in analytics tables* is on (below). When a zero
+was stored does not matter.
 
 Where 0 is a normal report (stock-outs, notifiable diseases), a country can choose to store
 and include zeros. That takes two settings:
@@ -265,21 +284,38 @@ first.
 
 | Job | Predictor group (as the tool names it) | Relative start | When |
 |---|---|---|---|
-| Thresholds | "DQ - Data quality predictors (thresholds)" | -365 days | nightly |
-| Flags | "DQ - Data quality predictors (flags)": outliers, reported in all, reported in any, reported | **-92 days** (3 months) for monthly data; **-183** for quarterly data | nightly, after thresholds |
+| Thresholds | "DQ - Data quality predictors (thresholds)" | -365 days (the last 11-12 complete months) | nightly |
+| Flags | "DQ - Data quality predictors (flags)": outliers, reported in all, reported in any, reported | **-122 days** (the last 3-4 complete months); **-183** (the last complete quarter and more) if any configured data set is quarterly | nightly, after thresholds |
 | Analytics | | | after both |
 
+- A Predictor job runs from today plus the relative start to today, and only for periods that
+  start on or after that date and end on or before today. On 16 December, -122 covers
+  September, October and November; on 1 December, August to November.
+- The flags of every period type are in one predictor group, so one flags job serves all
+  configurations. If any configured data set is quarterly, give that job -183.
 - Put the jobs in **one job queue** (Scheduler app, New queue), in this order. A queue starts
-  each job when the previous one finishes. Otherwise schedule the flags job well after the
-  thresholds job. Both must finish before analytics.
-- **On 2.43 (2.43.0-2.43.2.1), use one predictor per job.** A group run or a predictor job with
-  several predictors stops after the first predictor that writes values: the others fail with
-  `could not initialize proxy ... no Session`, the API says OK and the job ends `COMPLETED`.
-  Not on 2.41.11 or 2.42.7.1. Probable cause: the session clear in the 2.43 data value write
-  path (DHIS2-19679). Workaround: one PREDICTOR job per predictor in the queue (all threshold
-  predictors before the flag predictors), or a script that runs each predictor
-  (`POST /api/predictors/<id>/run`). Give each job its own schedule: 2.43 refuses a second
-  PREDICTOR job with the same cron expression (`E7000`). Check job progress
+  each job when the previous one finishes **without failing**: a failed job stops the rest of
+  the queue, analytics included. Otherwise schedule the flags job well after the thresholds
+  job. Both must finish before analytics.
+- **Each Predictor job needs its own schedule**, on every version (2.41-2.43): DHIS2 refuses a
+  second job of the same type with the same cron expression (`E7000`,
+  `JobConfigurationObjectBundleHook`). Give each job its own time when you create it; in a
+  queue only the first job keeps its schedule, and DHIS2 clears the others'.
+- **Scheduled jobs write for all org units.** A scheduled Predictor job runs as an internal
+  system user with no org unit limit (2.41.11, 2.42.7.1, 2.43.3). When you run predictors
+  yourself, for example to fill in past periods, they write only within your data capture org
+  units: use a user assigned at the top of the hierarchy.
+- **On 2.43 (2.43.0 to at least 2.43.3), use one predictor per job.** A group run or a
+  predictor job with several predictors stops after the first predictor that writes values:
+  the others fail with `could not initialize proxy ... no Session`, the API says OK and the job
+  ends `COMPLETED`.
+  Not on 2.41.11 or 2.42.7.1. Cause: the session clear in the 2.43 data value write path
+  (`HibernateDataEntryStore.upsertValues`), still in 2.43.3; reported as DHIS2-22657
+  (https://dhis2.atlassian.net/browse/DHIS2-22657). Workaround: one PREDICTOR job per
+  predictor in the queue (all threshold predictors before the flag predictors), each with its
+  own schedule, or a script that runs each predictor (`POST /api/predictors/<id>/run`). With
+  one predictor per job, a failing predictor stops the rest of the queue; a job with several
+  predictors can instead end `COMPLETED` while some failed. Check job progress
   (`GET /api/jobConfigurations/<id>/progress`) for `ERROR` items.
 - The quarterly window must cover the last complete quarter. Lengthen the flags window where
   data arrive later.
@@ -288,12 +324,15 @@ first.
 
 **Backfill.** A new configuration, or an older one converted to stored flags, has no stored
 flags for past periods. Past quarters and years are blank or partial until the predictors are
-run backwards. The Configuration Tool does not do this.
+run backwards, and "any disaggregation" completeness shows 0 % (section 5). The Configuration
+Tool does not do this.
 
 1. Run the threshold predictors, then the flag predictors, **one year at a time, off-hours**,
    as far back as annual figures are needed: `POST /api/predictorGroups/<id>/run?startDate=...&endDate=...`
    on 2.41-2.42, or the Data Administration app (Predictors). On 2.43 run each predictor on
-   its own (`POST /api/predictors/<id>/run?startDate=...&endDate=...`; see above).
+   its own (`POST /api/predictors/<id>/run?startDate=...&endDate=...`; see above). These runs
+   write only within your data capture org units: use a user assigned at the top of the
+   hierarchy.
 2. Check the number of predictions each run reports, and job progress for `ERROR` items.
 3. Run analytics for the same years.
 
@@ -305,20 +344,26 @@ not run many years at once on production.
 - **Stale values outside the job windows.** Late or edited data change thresholds up to 12
   periods later and consistency flags up to N periods later. The flags job recomputes only its
   window, so stored outliers and consistency flags for older periods can disagree with the
-  current data and thresholds. Re-run older periods if those figures matter. This is the main
-  cost of storing values.
+  current data and thresholds. Re-run older periods if those figures matter: after correcting
+  data of one year, run that year and the next. This is the main cost of storing values.
 - **Re-runs remove values.** When a re-run gives 0 or skips, DHIS2 soft-deletes the stored
   value (`deleted = true`), and analytics ignores it. Verified on 2.43.2.1 for monthly and
   quarterly flags, in and outside data sets.
-- **Storage**: 2.5-3.6 stored values per reported facility-month, per variable, including
+- **Storage**: 3 to 4 stored values on average per reported facility-month, per variable, including
   thresholds (measured with 8,783 facilities). The "any" flag continues for N periods after a
   facility's last report. Analytics tables grow accordingly (+48 % in that test after adding
   about 730,000 values).
 - **Query time**: every indicator query took 2.3 s or less in the same test, including
   facilities × 12 months.
 - **No breakdown by the source element's categories.** The flags are stored in the default
-  COC. By category option, most indicators return nothing and excluding outliers (%) shows
-  100 %. Configure the disaggregation on its own instead.
+  COC. On 2.43.3 any query that combines completeness or expected reports (reporting rates)
+  with a category of the source data element, as dimension or filter, fails with `E7154`
+  ("Invalid reference. Analytics tables may be outdated"), so a pivot table of all five
+  metrics by that category fails as a whole. Alone, the other indicators answer but mean
+  nothing per option: outlier values and consistency are blank, outliers (%) is 0 % or blank,
+  excluding outliers (%) is 100 % or blank. Configure the disaggregation on its own instead.
+  Attribute categories work (section 8).
+- **No shorter periods** than the data set's (section 7).
 - **Aggregation levels are not supported.** The predictors add up all values below the
   configured level; analytics shows each level from its own stored values. The indicators
   then mix two aggregations, and are blank above the configured level. The tool warns.
@@ -336,8 +381,9 @@ and read the indicator expressions.
 (outliers, non-outlier count, non-outlier values, outlier count, reported in all, reported in
 any, ...), from earlier guidance and earlier versions of the tool. Their faults:
 
-- Predictors set to "at selected level(s) only" (`SELECTED`) silently produce nothing on 2.43
-  (DHIS2-21966; on 2.43.2.1: 0 predictions against 767 with `DESCENDANTS`). Sign: consistency
+- Predictors set to "at selected level(s) only" (`SELECTED`) silently produce nothing on
+  2.43.0-2.43.2.1 (DHIS2-21966, fixed in 2.43.3; on 2.43.2.1: 0 predictions against 767 with
+  `DESCENDANTS`). Sign: consistency
   and outlier values stop for new periods after the upgrade, while thresholds continue
   (threshold predictors usually used `DESCENDANTS`). Values from before the upgrade stay. Root
   cause: on 2.43 a `SELECTED` predictor finds only data stored on the running user's own org
@@ -400,7 +446,7 @@ Doris analytics backend: values verified on 2.42.7.1 and 2.43.2.1 (no HTTP error
 
 Final verification, December 2026 (tool 1.2.0): Sierra Leone and Lao HMIS demo databases on
 2.41.11, 2.42.7.1 and 2.43.2.1, five data elements each (default and disaggregated, a COC
-override, an attribute combination, all completeness options), with real data and added
+override, an attribute combination, all completeness options), with the demo data and added
 quirks. 72.1 million comparisons with an independent calculation, 0 mismatches. Not tested
 there: Doris, breakdown by the source element's COCs, the update of older configurations.
 
